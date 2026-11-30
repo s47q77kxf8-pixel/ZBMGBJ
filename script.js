@@ -6220,6 +6220,8 @@ function addDefaultProductSettings() {
                 { name: '成图', percent: 30 }
             ]}
         ];
+        // 出厂种子标记：上传护栏据此识别「未被用户修改过的默认条目」，防止其覆盖云端用户自定义内容
+        productSettings.forEach(function (p) { p.__seed = true; });
     }
 }
 
@@ -6232,6 +6234,8 @@ function addDefaultProcessSettings() {
             { id: 3, name: 'UV', price: 10, defaultLayers: 1 },
             { id: 4, name: '逆向', price: 10, defaultLayers: 1 }
         ];
+        // 出厂种子标记：同制品，防止默认工艺覆盖云端用户自定义
+        processSettings.forEach(function (p) { p.__seed = true; });
     }
 }
 
@@ -10013,6 +10017,7 @@ function applyRecordImportOverwrite() {
             if (!setting.mg_updated_at) {
                 setting.mg_updated_at = Date.now();
             }
+            delete setting.__seed; // 导入的数据视为用户自己的内容，剥掉种子标记，避免被上传护栏误判
         });
     }
     if (data.processSettings != null) {
@@ -10022,6 +10027,7 @@ function applyRecordImportOverwrite() {
             if (!setting.mg_updated_at) {
                 setting.mg_updated_at = Date.now();
             }
+            delete setting.__seed; // 同制品：导入数据剥掉种子标记
         });
     }
     if (data.templates != null) {
@@ -16857,23 +16863,27 @@ function generateQuote() {
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>企划金额（应收）：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receivable.toFixed(2)}</div></div>`;
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceived.toFixed(2)}</div></div>`;
 
-                var diff = totalReceived - receivable;
-                var discountTotal = 0;
-                if (Array.isArray(st.discountReasons)) {
-                    st.discountReasons.forEach(function (e) {
-                        var a = e && e.amount != null && isFinite(e.amount) ? Number(e.amount) : 0;
-                        if (a > 0) discountTotal += a;
-                    });
-                }
+                // 统一计算总优惠（amount + rate），与结算预览口径一致
+                var receiptTotalAmtOnly = 0;
+                var receiptProductRateOnly = 1;
+                drs.forEach(function (e) {
+                    if (!e) return;
+                    var a = e.amount != null && isFinite(e.amount) ? Number(e.amount) : 0;
+                    if (a > 0) receiptTotalAmtOnly += a;
+                    if (e.rate != null && isFinite(e.rate) && e.rate > 0) receiptProductRateOnly *= e.rate;
+                });
+                var receiptBaseForRate = Math.max(0, receivable - receiptTotalAmtOnly);
+                var receiptTotalRateDiscount = receiptBaseForRate * (1 - receiptProductRateOnly);
+                var receiptTotalDiscountAll = receiptTotalAmtOnly + receiptTotalRateDiscount;
+                var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
+
+                var diff = totalReceived - receiptAfterDiscountReceivable;
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">`;
                 if (Math.abs(diff) < 0.005) {
                     html += `已结清`;
                 } else if (diff < 0) {
-                    // 少收（有优惠）
-                    var totalDiscount = discountTotal > 0 ? discountTotal : (receivable - totalReceived);
-                    html += `本次共减免 ${getCurrencySymbol()}${totalDiscount.toFixed(2)}`;
+                    html += `本次共减免 ${getCurrencySymbol()}${receiptTotalDiscountAll.toFixed(2)}`;
                 } else {
-                    // 多收
                     html += `多收 ${getCurrencySymbol()}${diff.toFixed(2)}，应找零/退款给客户`;
                 }
                 html += `</div></div>`;
@@ -20041,8 +20051,15 @@ function deleteAnonymousFeedback(id) {
 })();
 
 // 更新日志：版本号 + 最近更新内容 + 新版本提示
-const APP_VERSION = '20261120-0022';
+const APP_VERSION = '20261130-0023';
 const APP_CHANGELOG = [
+    {
+        date: '2026-11-30',
+        items: [
+            '【数据安全】修复：更换设备或清空浏览器数据后，默认制品与工艺不再覆盖云端已保存的自定义设置',
+            '【数据安全】未修改过的默认制品/工艺不再重复覆盖云端同名条目，自定义价格始终以云端为准'
+        ]
+    },
     {
         date: '2026-11-20',
         items: [
@@ -21866,6 +21883,38 @@ var MG_DP_INPUT_IDS = [
 ];
 var mgDpState = { input: null, anchor: null, year: 0, month: 0, mode: 'days' };
 var MG_DP_MONTH_NAMES = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+// 起止日期配对：[开始, 结束]。schedule 类用工期档按钮（+5/+10 天），range 类用月初/月末按钮
+var MG_DP_PAIR_RANGES = [
+    { kind: 'schedule', start: 'startTime', end: 'deadline' },
+    { kind: 'schedule', start: 'folderStartTimeInput', end: 'folderDeadlineInput' },
+    { kind: 'range', start: 'recordStartDate', end: 'recordEndDate' },
+    { kind: 'range', start: 'statsStartDate', end: 'statsEndDate' },
+    { kind: 'range', start: 'customerDiscountStartDate', end: 'customerDiscountEndDate' }
+];
+
+// 查询输入框的配对信息：{ other, role, kind }；无配对返回 null（保持只填一个不受影响）
+function mgDpPairInfo(id) {
+    for (var i = 0; i < MG_DP_PAIR_RANGES.length; i++) {
+        var p = MG_DP_PAIR_RANGES[i];
+        if (p.start === id) return { other: p.end, role: 'start', kind: p.kind };
+        if (p.end === id) return { other: p.start, role: 'end', kind: p.kind };
+    }
+    return null;
+}
+
+function mgDpPairYmd() {
+    if (!mgDpState.input) return '';
+    var info = mgDpPairInfo(mgDpState.input.id);
+    if (!info) return '';
+    var other = document.getElementById(info.other);
+    var v = other ? String(other.value || '') : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+}
+
+// 触发既有联动（calculateDeadline / 筛选刷新等）
+function mgDpFireChange(input) {
+    try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+}
 
 function mgBindDatePickers() {
     MG_DP_INPUT_IDS.forEach(function (id) {
@@ -21902,6 +21951,9 @@ function mgEnsureDpPanel() {
         p = document.createElement('div');
         p.id = 'mgDatePickerPanel';
         p.className = 'mg-dp-panel d-none';
+        // 悬停预览起止区间（触屏无 hover，静态区间高亮已由渲染处理）
+        p.addEventListener('mouseover', mgDpHoverRange);
+        p.addEventListener('mouseleave', mgDpHoverReset);
         document.body.appendChild(p);
     }
     return p;
@@ -21909,10 +21961,12 @@ function mgEnsureDpPanel() {
 
 // anchor 用于定位：部分输入框被隐藏（如排单标题区域的透明日期框），改用可见按钮作锚点
 function mgOpenDatePicker(input, anchor) {
-    var v = /^\d{4}-\d{2}-\d{2}$/.test(String((input && input.value) || '')) ? input.value : toYmd(new Date());
     mgDpState.input = input;
     mgDpState.anchor = anchor || input;
     mgDpState.mode = 'days';
+    var v = /^\d{4}-\d{2}-\d{2}$/.test(String((input && input.value) || '')) ? input.value : '';
+    if (!v) v = mgDpPairYmd(); // 本框为空但另一端已选：面板定位到那一端的月份，方便对照着选
+    if (!v) v = toYmd(new Date());
     mgDpState.year = parseInt(v.slice(0, 4), 10);
     mgDpState.month = parseInt(v.slice(5, 7), 10);
     mgRenderDatePicker();
@@ -21943,6 +21997,12 @@ function mgRenderDatePicker() {
     var y = mgDpState.year, m = mgDpState.month;
     var todayYmd = toYmd(new Date());
     var currentVal = mgDpState.input ? String(mgDpState.input.value || '') : '';
+    var pairYmd = mgDpPairYmd();
+    var rangeLo = '', rangeHi = '';
+    if (pairYmd && /^\d{4}-\d{2}-\d{2}$/.test(currentVal)) {
+        rangeLo = pairYmd < currentVal ? pairYmd : currentVal;
+        rangeHi = pairYmd < currentVal ? currentVal : pairYmd;
+    }
     var daysInMonth = new Date(y, m, 0).getDate();
     var startPad = (new Date(y, m - 1, 1).getDay() + 6) % 7; // 周一为首列，与排单日历一致
     var totalCells = Math.ceil((startPad + daysInMonth) / 7) * 7;
@@ -21965,6 +22025,8 @@ function mgRenderDatePicker() {
         var cls = 'mg-dp-cell';
         if (dateStr === todayYmd) cls += ' is-today';
         if (dateStr === currentVal) cls += ' is-selected';
+        if (dateStr === pairYmd && dateStr !== currentVal) cls += ' is-pair';
+        if (rangeLo && dateStr > rangeLo && dateStr < rangeHi) cls += ' is-inrange';
         var holiday = mgChinaHolidayInfo(dateStr);
         var tag = '';
         if (holiday) {
@@ -21977,10 +22039,38 @@ function mgRenderDatePicker() {
             + '<span class="mg-dp-num">' + dayIndex + '</span>' + tag + '</button>';
     }
     html += '</div>';
+    // 快捷按钮按配对类型差异化：排单类 = 清空/今日/+5天/+10天（工期档），
+    // 筛选类 = 清空/今日/月初/月末；无配对保持 清空/今日
+    var info = mgDpState.input ? mgDpPairInfo(mgDpState.input.id) : null;
+    var footBtns;
+    if (info && info.kind === 'schedule') {
+        footBtns = [
+            ['清空', 'mgDpClear()'],
+            ['今日', 'mgDpToday()'],
+            ['+5天', 'mgDpOffset(5)'],
+            ['+10天', 'mgDpOffset(10)']
+        ];
+    } else if (info && info.kind === 'range') {
+        footBtns = [
+            ['清空', 'mgDpClear()'],
+            ['今日', 'mgDpToday()'],
+            ['月初', 'mgDpMonthEdge(true)'],
+            ['月末', 'mgDpMonthEdge(false)']
+        ];
+    } else {
+        footBtns = [['清空', 'mgDpClear()'], ['今日', 'mgDpToday()']];
+    }
     html += '<div class="mg-dp-foot">'
-        + '<button type="button" class="mg-dp-quick" onclick="mgDpClear()">清空</button>'
-        + '<button type="button" class="mg-dp-quick" onclick="mgDpToday()">今日</button>'
+        + footBtns.map(function (b) {
+            return '<button type="button" class="mg-dp-quick" onclick="' + b[1] + '">' + b[0] + '</button>';
+        }).join('')
         + '</div>';
+    // 两端都已选时显示跨度
+    if (pairYmd && /^\d{4}-\d{2}-\d{2}$/.test(currentVal)) {
+        var spanDays = Math.round(Math.abs(new Date(currentVal.slice(0, 4), currentVal.slice(5, 7) - 1, currentVal.slice(8, 10))
+            - new Date(pairYmd.slice(0, 4), pairYmd.slice(5, 7) - 1, pairYmd.slice(8, 10))) / 86400000);
+        html += '<div class="mg-dp-span">两端相差 ' + spanDays + ' 天</div>';
+    }
     panel.innerHTML = html;
 }
 
@@ -22052,10 +22142,29 @@ function mgDpCommit(value) {
     if (!input) return;
     if (old === next) return;
     input.value = next;
-    try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+    mgDpFireChange(input);
 }
 
+// 选日期：与另一端形成倒挂时自动交换起止（对端为空则只填本框，不影响单填）
 function mgDpPick(dateStr) {
+    var input = mgDpState.input;
+    var info = input ? mgDpPairInfo(input.id) : null;
+    var pairInput = null;
+    var pairVal = '';
+    if (info) {
+        pairInput = document.getElementById(info.other);
+        pairVal = pairInput ? String(pairInput.value || '') : '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(pairVal)) { pairInput = null; pairVal = ''; }
+    }
+    if (pairInput && ((info.role === 'start' && dateStr > pairVal) || (info.role === 'end' && dateStr < pairVal))) {
+        mgDpClose();
+        var oldVal = String(input.value || '');
+        input.value = pairVal;
+        pairInput.value = dateStr;
+        if (oldVal !== pairVal) mgDpFireChange(input);
+        if (pairVal !== dateStr) mgDpFireChange(pairInput);
+        return;
+    }
     mgDpCommit(dateStr);
 }
 
@@ -22067,6 +22176,50 @@ function mgDpToday() {
 // 清空：清掉日期值
 function mgDpClear() {
     mgDpCommit('');
+}
+
+// 工期档（排单类结束端）：参照开始日期 +N 天；开始端或对端为空时参照今天
+function mgDpOffset(n) {
+    var input = mgDpState.input;
+    if (!input) return;
+    var info = mgDpPairInfo(input.id);
+    var ref = toYmd(new Date());
+    if (info && info.role === 'end') {
+        var pv = mgDpPairYmd();
+        if (pv) ref = pv;
+    }
+    var d = new Date(parseInt(ref.slice(0, 4), 10), parseInt(ref.slice(5, 7), 10) - 1, parseInt(ref.slice(8, 10), 10) + n);
+    mgDpCommit(toYmd(d));
+}
+
+// 月初/月末（筛选类）：作用于面板当前显示的月份
+function mgDpMonthEdge(isStart) {
+    var y = mgDpState.year, m = mgDpState.month;
+    mgDpCommit(isStart ? toYmd(new Date(y, m - 1, 1)) : toYmd(new Date(y, m, 0)));
+}
+
+// 悬停预览：另一端已选时，鼠标划过的日期与另一端之间实时铺区间底色
+function mgDpApplyRange(a, b) {
+    var panel = document.getElementById('mgDatePickerPanel');
+    if (!panel) return;
+    var lo = a < b ? a : b, hi = a < b ? b : a;
+    Array.prototype.forEach.call(panel.querySelectorAll('.mg-dp-cell[data-date]'), function (c) {
+        var d = c.getAttribute('data-date');
+        c.classList.toggle('is-inrange', !!d && d > lo && d < hi);
+    });
+}
+
+function mgDpHoverRange(e) {
+    if (!mgDpPairYmd()) return;
+    var cell = e.target && e.target.closest ? e.target.closest('.mg-dp-cell[data-date]') : null;
+    if (!cell) return;
+    mgDpApplyRange(mgDpPairYmd(), cell.getAttribute('data-date'));
+}
+
+function mgDpHoverReset() {
+    var pv = mgDpPairYmd();
+    if (!pv) return;
+    mgDpApplyRange(pv, mgDpState.input ? String(mgDpState.input.value || '') : '');
 }
 
 function mgDpOutsideClose(e) {
@@ -25426,20 +25579,23 @@ function settlementUpdatePreview() {
             var tailBeforeDiscount = Math.max(0, receivable - deposit);
             html += '<div class="settlement-preview-row"><span class="settlement-preview-label">本次应收：</span><span class="settlement-preview-value">' + getCurrencySymbol() + tailBeforeDiscount.toFixed(2) + '</span></div>';
         }
+        // 统一计算优惠金额（不管有没有优惠都算，便于后面 diff 使用）
+        var totalAmtOnly = 0;
+        var productRateOnly = 1;
+        var rateOnlyEntries = [];
+        discountReasons.forEach(function (e) {
+            if (e.amount != null && isFinite(e.amount) && e.amount > 0) totalAmtOnly += e.amount;
+            if (e.rate != null && isFinite(e.rate) && e.rate > 0) {
+                productRateOnly *= e.rate;
+                rateOnlyEntries.push(e);
+            }
+        });
+        var baseForRate = Math.max(0, receivable - totalAmtOnly);
+        var totalRateDiscount = baseForRate * (1 - productRateOnly);
+        var totalDiscountAll = totalAmtOnly + totalRateDiscount;
+        var afterDiscountReceivable = Math.max(0, receivable - totalDiscountAll);
         // 结算优惠
         if (discountReasons.length > 0) {
-            var totalAmtOnly = 0;
-            var productRateOnly = 1;
-            var rateOnlyEntries = [];
-            discountReasons.forEach(function (e) {
-                if (e.amount != null && isFinite(e.amount) && e.amount > 0) totalAmtOnly += e.amount;
-                if (e.rate != null && isFinite(e.rate) && e.rate > 0) {
-                    productRateOnly *= e.rate;
-                    rateOnlyEntries.push(e);
-                }
-            });
-            var baseForRate = Math.max(0, receivable - totalAmtOnly);
-            var totalRateDiscount = baseForRate * (1 - productRateOnly);
             var sumOneMinusRate = 0;
             rateOnlyEntries.forEach(function (e) { sumOneMinusRate += (1 - (e.rate || 0)); });
             html += '<div class="settlement-preview-discounts">';
@@ -25470,22 +25626,20 @@ function settlementUpdatePreview() {
                     html += '<div class="settlement-preview-row settlement-preview-discount-item"><span class="settlement-preview-label">' + leftText + '</span><span class="settlement-preview-value">' + rightText + '</span></div>';
                 }
             });
-            var totalDiscountAmount = Math.max(0, receivable - totalReceived);
-            if (totalDiscountAmount > 0) {
-                html += '<div class="settlement-preview-row settlement-preview-discount-item"><span class="settlement-preview-label">共减免：</span><span class="settlement-preview-value">-' + getCurrencySymbol() + totalDiscountAmount.toFixed(2) + '</span></div>';
+            if (totalDiscountAll > 0) {
+                html += '<div class="settlement-preview-row settlement-preview-discount-item"><span class="settlement-preview-label">共减免：</span><span class="settlement-preview-value">-' + getCurrencySymbol() + totalDiscountAll.toFixed(2) + '</span></div>';
             }
             html += '</div>';
         }
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>合计实收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + totalReceived.toFixed(2) + '</strong></span></div>';
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>本次收款：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + actual.toFixed(2) + '</strong></span></div>';
         
-        var diff = totalReceived - receivable;
+        var diff = totalReceived - afterDiscountReceivable;
         html += '<div class="settlement-preview-row settlement-preview-result">';
         if (Math.abs(diff) < 0.005) {
             html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">已结清</span>';
         } else if (diff < 0) {
-            var totalDiscount = discountTotal > 0 ? discountTotal : (receivable - totalReceived);
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">本次共减免 ' + getCurrencySymbol() + totalDiscount.toFixed(2) + '</span>';
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">本次共减免 ' + getCurrencySymbol() + totalDiscountAll.toFixed(2) + '</span>';
         } else {
             html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">多收 ' + getCurrencySymbol() + diff.toFixed(2) + '，应找零/退款给客户</span>';
         }
@@ -35755,6 +35909,32 @@ function mgEnsureStableIdForItem(item, prefix) {
     return item.id;
 }
 
+// 判断条目 payload 是否仍是出厂默认种子内容（未被用户修改过）。
+// 用于上传护栏：未修改的默认种子不得覆盖云端同 id 的用户自定义内容（制品/工艺被重置为默认的根因防护）。
+function mgIsUnmodifiedSeedPayload(domain, payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    try {
+        if (domain === 'product_settings') {
+            var seedNames = { 1: '普通吧唧', 2: '异形吧唧', 3: '背卡', 4: '卡头', 5: '方卡', 6: '小卡', 7: '透卡', 8: '邮票', 9: '色纸', 10: '拍立得', 11: '明信片', 12: '票根', 13: '纸夹相卡', 14: '立牌', 15: '麻将', 16: '头像' };
+            var idNum = parseInt(payload.id, 10);
+            if (idNum && seedNames[idNum] && payload.name !== seedNames[idNum]) return false;
+            var t = payload.priceType;
+            if (t === 'fixed') return Number(payload.price) === 50;
+            if (t === 'double') return Number(payload.priceSingle) === 50 && Number(payload.priceDouble) === 80;
+            if (t === 'config') return Number(payload.basePrice) === 50;
+            if (t === 'nodes') return Number(payload.price) === 140;
+            return false;
+        }
+        if (domain === 'process_settings') {
+            var seedProcNames = { 1: '烫色', 2: '白墨', 3: 'UV', 4: '逆向' };
+            var pid = parseInt(payload.id, 10);
+            if (pid && seedProcNames[pid] && payload.name !== seedProcNames[pid]) return false;
+            return Number(payload.price) === 10 && Number(payload.defaultLayers) === 1;
+        }
+    } catch (e) { /* 比较失败按已修改处理，放行上传 */ }
+    return false;
+}
+
 function mgObjectToDomainItems(obj) {
     const o = (obj && typeof obj === 'object') ? obj : {};
     return Object.entries(o).map(function (entry) {
@@ -36742,19 +36922,65 @@ async function mgTrySyncSettingsToCloudV2(client, artistId, silent) {
 
     const cloudActiveKeys = new Set();
     const cloudDeletedKeys = new Set();
+    const cloudActiveByDomain = {};
     // 保留云端现存 payload：推断删除时把原内容带回墓碑，误删仍可从回收站回捞
     const existingPayloadByKey = {};
     existingItems.forEach(function (row) {
         const key = String(row.domain) + '::' + String(row.item_id);
         if (row.deleted_at) cloudDeletedKeys.add(key);
-        else cloudActiveKeys.add(key);
+        else {
+            cloudActiveKeys.add(key);
+            cloudActiveByDomain[String(row.domain)] = (cloudActiveByDomain[String(row.domain)] || 0) + 1;
+        }
         if (row.payload != null) existingPayloadByKey[key] = row.payload;
     });
 
+    // ---- 新设备条目护栏 ----
+    // 本机从未成功拉取过云端设置、且该域没有同步基线时，若云端该域已有 active 条目，
+    // 跳过该域上传（只拉不推）。新设备/本地存储清空后本机往往只有默认种子数据，
+    // 此时上传会用默认值覆盖云端用户自定义的制品/工艺（「制品被重置为默认」的根因）。
+    // 登录后 mgLoadSettingsFromCloud 会自动拉取合并云端数据，之后该域恢复正常上传。
+    const snapItems = (mgSettingsSyncSnapshot && mgSettingsSyncSnapshot.items) || {};
+    const guardedDomains = new Set();
+    if (!everPulled) {
+        Object.keys(state.itemsByDomain || {}).forEach(function (domain) {
+            if (snapItems[domain] != null) return; // 有基线说明本机曾与云端同步对齐过
+            if ((cloudActiveByDomain[domain] || 0) > 0) guardedDomains.add(String(domain));
+        });
+        if (guardedDomains.size) {
+            try { mgSyncLog('settings_upload_new_device_guard', '跳过上传域: ' + Array.from(guardedDomains).join('、') + '（本机未拉取过云端设置，防止默认数据覆盖云端）'); } catch (_) {}
+        }
+    }
+
     // 防复活：其他设备已删除（云端已有墓碑）的条目，在本机拉取合并前不得再以 active 覆盖回去
     const uploadRows = activeRowsDedup.filter(function (r) {
-        return !cloudDeletedKeys.has(String(r.domain) + '::' + String(r.item_id));
+        if (cloudDeletedKeys.has(String(r.domain) + '::' + String(r.item_id))) return false;
+        if (guardedDomains.has(String(r.domain))) return false;
+        return true;
     });
+
+    // ---- 默认种子护栏 ----
+    // 本机仍是出厂默认、未被用户修改过的种子条目（__seed 标记），不上传覆盖云端同 id 内容。
+    // 行级兜底：即使域护栏因历史原因未生效（如本机曾拉取过但设置数据被单独清空），种子也不会冲掉云端。
+    const seedSkipKeys = new Set();
+    const finalUploadRows = [];
+    uploadRows.forEach(function (r) {
+        const key = String(r.domain) + '::' + String(r.item_id);
+        if (r.payload && r.payload.__seed === true && mgIsUnmodifiedSeedPayload(r.domain, r.payload)
+            && cloudActiveKeys.has(key)) {
+            seedSkipKeys.add(key);
+            return;
+        }
+        if (r.payload && r.payload.__seed === true) {
+            const clean = mgSafeClone(r.payload, {});
+            delete clean.__seed; // 上传前剥掉本地种子标记，云端数据保持干净
+            r.payload = clean;
+        }
+        finalUploadRows.push(r);
+    });
+    if (seedSkipKeys.size) {
+        try { mgSyncLog('settings_upload_seed_guard', '跳过默认种子覆盖 ' + seedSkipKeys.size + ' 条: ' + Array.from(seedSkipKeys).join('、')); } catch (_) {}
+    }
 
     // ---- 墓碑：只按「本机同步快照差分」推断删除 ----
     // 基线是本机上次成功上传时各域的条目集合，而不是云端当前状态：
@@ -36762,7 +36988,6 @@ async function mgTrySyncSettingsToCloudV2(client, artistId, silent) {
     // 旧逻辑会把云端设置整域打墓碑并清空 payload，其他设备拉取后设置全丢（设置丢失的根因）。
     // 同时只对云端仍为 active 的行打墓碑，避免重复写墓碑。
     const settingsDomains = new Set(Object.keys(state.itemsByDomain || {}));
-    const snapItems = (mgSettingsSyncSnapshot && mgSettingsSyncSnapshot.items) || {};
     const tombstoneRows = [];
     Object.keys(snapItems).forEach(function (domain) {
         if (!settingsDomains.has(String(domain))) return;
@@ -36828,7 +37053,7 @@ async function mgTrySyncSettingsToCloudV2(client, artistId, silent) {
         return { supported: true, blocked: true };
     }
 
-    const allItemRows = uploadRows.concat(tombstoneRows);
+    const allItemRows = finalUploadRows.concat(tombstoneRows);
 
     const [{ error: sUpsertErr }, { error: iUpsertErr }] = await Promise.all([
         singletonRows.length
@@ -36856,6 +37081,7 @@ async function mgTrySyncSettingsToCloudV2(client, artistId, silent) {
     const newSnapItems = {};
     Object.entries(state.itemsByDomain || {}).forEach(function (entry) {
         const domain = entry[0];
+        if (guardedDomains.has(String(domain))) return; // 护栏跳过的域未上传，不写基线，待拉取对齐后再正常同步
         const rows = entry[1] || [];
         if (MG_SETTINGS_OBJECT_BASE_DOMAINS[domain]) {
             const obj = {};

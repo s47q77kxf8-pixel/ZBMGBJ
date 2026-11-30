@@ -278,6 +278,21 @@ html.theme-dark .mg-dp-cell:hover {
 html.theme-dark .mg-dp-cell.is-today .mg-dp-num {
     color: #60a5fa;
 }
+html.theme-dark .mg-dp-cell.is-pair {
+    background: rgba(96, 165, 250, 0.18);
+    color: #93c5fd;
+}
+html.theme-dark .mg-dp-cell.is-inrange {
+    background: rgba(96, 165, 250, 0.12);
+    border-radius: 4px;
+}
+/* 深色下 is-inrange 特异性更高，需显式保证选中格强调底色不被覆盖 */
+html.theme-dark .mg-dp-cell.is-selected {
+    background: var(--primary-color, #3b82f6);
+}
+html.theme-dark .mg-dp-span {
+    color: #8b8b93;
+}
 html.theme-dark .mg-dp-holiday {
     color: #4ade80;
     background: rgba(74, 222, 128, 0.16);
@@ -7770,7 +7785,7 @@ html.theme-dark .other-fee-amount-input {
 /* ========== 自绘日期选择器（计算页/快捷排单的日期输入，弹层含节假日标识） ========== */
 .mg-dp-panel {
     position: fixed;
-    z-index: 100000;
+    z-index: 100010;
     width: 272px;
     padding: 8px;
     background: #fff;
@@ -7862,6 +7877,22 @@ html.theme-dark .other-fee-amount-input {
 .mg-dp-cell.is-today .mg-dp-num {
     color: var(--primary-color, #3b82f6);
     font-weight: 600;
+}
+/* 起止配对：另一端高亮 + 两端之间区间底色（悬停预览复用 is-inrange） */
+.mg-dp-cell.is-pair {
+    background: rgba(59, 130, 246, 0.14);
+    color: #2563eb;
+    font-weight: 600;
+}
+.mg-dp-cell.is-inrange {
+    background: rgba(59, 130, 246, 0.09);
+    border-radius: 4px;
+}
+.mg-dp-span {
+    text-align: center;
+    font-size: 0.68rem;
+    color: #6b7280;
+    margin-top: 5px;
 }
 .mg-dp-cell.is-selected {
     background: var(--primary-color, #3b82f6);
