@@ -16902,16 +16902,15 @@ function generateQuote() {
                 var receiptTotalDiscountAll = receiptTotalAmtOnly + receiptTotalRateDiscount;
                 var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
 
-                // 顶部"实付金额/已收定金"已展示原价和定金，结算块不再重复
-                // 只保留结算优惠、优惠后应收、本次收款（有值才显示）、合计实收（有值才显示）、结算结果
+                // 客户视角闭环：顶部已展示报价阶段信息（实付金额=企划原价、已收定金）
+                // 结算块只讲：给了什么优惠 → 客户实际应付 → 本次收了多少 → 最终差额
+                // 有优惠时才显示"优惠后应付"，没优惠就等于顶部实付金额，不需要重复
                 if (receiptTotalDiscountAll > 0) {
-                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>优惠后应收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
+                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>优惠后应付：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
                 }
-                // 本次收款和合计实收：只有本次实际收了钱才显示
-                // 如果本次收款为0，说明只走了定金结算，顶部已展示定金，不需要重复
+                // 本次收款：只有本次实际收了钱才显示（0值无意义）
                 if (actual > 0.005) {
                     html += `<div class="receipt-summary-row"><div class="receipt-summary-label">本次收款：</div><div class="receipt-summary-value">${getCurrencySymbol()}${actual.toFixed(2)}</div></div>`;
-                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${totalReceived.toFixed(2)}</strong></div></div>`;
                 }
 
                 // 结算结果：小票是结算完成后的凭证，多收已退，少收待补
