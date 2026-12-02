@@ -16910,15 +16910,15 @@ function generateQuote() {
                 }
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceived.toFixed(2)}</div></div>`;
 
-                // 结算结果：最终状态，一行紧凑显示
+                // 结算结果：小票是结算完成后的凭证，多收已退，少收待补
                 var diff = totalReceived - receiptAfterDiscountReceivable;
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">`;
                 if (Math.abs(diff) < 0.005) {
                     html += `已结清`;
                 } else if (diff > 0) {
-                    html += `多收客户 ${getCurrencySymbol()}${diff.toFixed(2)}，需退款`;
+                    html += `已退款 ${getCurrencySymbol()}${diff.toFixed(2)}`;
                 } else {
-                    html += `少收 ${getCurrencySymbol()}${Math.abs(diff).toFixed(2)}，需客户补款`;
+                    html += `少收 ${getCurrencySymbol()}${Math.abs(diff).toFixed(2)}，客户待补`;
                 }
                 html += `</div></div>`;
             } else if (st.type === 'waste_fee') {
