@@ -9392,11 +9392,13 @@ function getSettlementActualAmount(item) {
 // 结算优惠合计（固定金额 + 折扣两类），口径与结算页预览、小票一致：
 // 固定金额直接累加；折扣按 (应收 − 已减固定金额) × (1 − 各折扣率连乘) 计算。
 function getSettlementDiscountTotal(receivable, discountReasons) {
+    // 关键：discountReason 若同时有 amount 和 rate（保存时 rate 补算写入了 amount），
+    // 只看 amount，不再乘 rate，避免同一条优惠被减两次
     var amtTotal = 0, rateProduct = 1, hasRate = false;
     (Array.isArray(discountReasons) ? discountReasons : []).forEach(function (e) {
         if (!e) return;
         var a = e.amount != null && isFinite(e.amount) ? Number(e.amount) : 0;
-        if (a > 0) amtTotal += a;
+        if (a > 0) { amtTotal += a; return; } // 有 amount 就不再处理 rate
         var r = (e.rate != null && isFinite(e.rate) && e.rate > 0) ? e.rate : null;
         if (r != null) { rateProduct *= r; hasRate = true; }
     });
@@ -16890,12 +16892,14 @@ function generateQuote() {
                 }
 
                 // 统一计算总优惠（amount + rate），与结算预览口径一致
+                // 关键：discountReason 若同时有 amount 和 rate（保存时 rate 补算写入了 amount），
+                // 只看 amount，不再乘 rate，避免同一条优惠被减两次
                 var receiptTotalAmtOnly = 0;
                 var receiptProductRateOnly = 1;
                 drs.forEach(function (e) {
                     if (!e) return;
                     var a = e.amount != null && isFinite(e.amount) ? Number(e.amount) : 0;
-                    if (a > 0) receiptTotalAmtOnly += a;
+                    if (a > 0) { receiptTotalAmtOnly += a; return; } // 有 amount 就不再处理 rate
                     if (e.rate != null && isFinite(e.rate) && e.rate > 0) receiptProductRateOnly *= e.rate;
                 });
                 var receiptBaseForRate = Math.max(0, receivable - receiptTotalAmtOnly);
@@ -25612,11 +25616,12 @@ function settlementUpdatePreview() {
         html += '<div class="settlement-preview-calc-note">折后应收 = 企划原价 − 结算优惠；合计实收 = 已收定金 + 本次收款</div>';
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>企划金额（原价）：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + receivable.toFixed(2) + '</strong></span></div>';
         // 统一计算优惠金额（不管有没有优惠都算，便于后面 diff 使用）
+        // 防御：若 entry 同时有 amount 和 rate（保存时补算的回填场景），只看 amount，避免双重计算
         var totalAmtOnly = 0;
         var productRateOnly = 1;
         var rateOnlyEntries = [];
         discountReasons.forEach(function (e) {
-            if (e.amount != null && isFinite(e.amount) && e.amount > 0) totalAmtOnly += e.amount;
+            if (e.amount != null && isFinite(e.amount) && e.amount > 0) { totalAmtOnly += e.amount; return; }
             if (e.rate != null && isFinite(e.rate) && e.rate > 0) {
                 productRateOnly *= e.rate;
                 rateOnlyEntries.push(e);
