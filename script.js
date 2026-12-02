@@ -16822,11 +16822,11 @@ function generateQuote() {
             var refundDiff = actual - refundShould;
             html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">`;
             if (Math.abs(refundDiff) < 0.005) {
-                html += `已全额退还定金。`;
+                html += `已全额退还定金`;
             } else if (refundDiff < 0) {
-                html += `尚未退足，还应退 ${getCurrencySymbol()}${Math.abs(refundDiff).toFixed(2)}。`;
+                html += `还需退还 ${getCurrencySymbol()}${Math.abs(refundDiff).toFixed(2)}`;
             } else {
-                html += `已多退 ${getCurrencySymbol()}${refundDiff.toFixed(2)}，请注意核对。`;
+                html += `已多退 ${getCurrencySymbol()}${refundDiff.toFixed(2)}，请核对`;
             }
             html += `</div></div>`;
         } else {
@@ -16859,7 +16859,7 @@ function generateQuote() {
                     html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>多余定金待退：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${refundExcess.toFixed(2)}</div></div>`;
                 }
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceivedFee.toFixed(2)}</div></div>`;
-                var resultLine = '跑单费 ' + getCurrencySymbol() + feeAmount.toFixed(2);
+                var resultLine = '应收跑单费 ' + getCurrencySymbol() + feeAmount.toFixed(2);
                 if (st.memo) resultLine += '；备注：' + st.memo;
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">${resultLine}</div></div>`;
             } else if (st.type === 'normal') {
@@ -16916,9 +16916,9 @@ function generateQuote() {
                 if (Math.abs(diff) < 0.005) {
                     html += `已结清`;
                 } else if (diff > 0) {
-                    html += `多收 ${getCurrencySymbol()}${diff.toFixed(2)}，待退款`;
+                    html += `多收客户 ${getCurrencySymbol()}${diff.toFixed(2)}，需退款`;
                 } else {
-                    html += `少收 ${getCurrencySymbol()}${Math.abs(diff).toFixed(2)}，客户补款`;
+                    html += `少收 ${getCurrencySymbol()}${Math.abs(diff).toFixed(2)}，需客户补款`;
                 }
                 html += `</div></div>`;
             } else if (st.type === 'waste_fee') {
@@ -16936,7 +16936,7 @@ function generateQuote() {
                     html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>多余定金待退：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${refundExcess.toFixed(2)}</div></div>`;
                 }
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalWasteReceived.toFixed(2)}</div></div>`;
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">废稿费 ${getCurrencySymbol()}${baseWaste.toFixed(2)}</div></div>`;
+                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">应收废稿费 ${getCurrencySymbol()}${baseWaste.toFixed(2)}</div></div>`;
             } else if (st.type !== 'normal' && st.type !== 'waste_fee') {
                 // 其他类型统一展示合计与简单结果
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceived.toFixed(2)}</div></div>`;
@@ -25477,9 +25477,9 @@ function settlementUpdatePreview() {
         if (Math.abs(refundDiff) < 0.005) {
             html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">已全额退还定金</span>';
         } else if (refundDiff < 0) {
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">还应退 ' + getCurrencySymbol() + Math.abs(refundDiff).toFixed(2) + '</span>';
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">还需退还 ' + getCurrencySymbol() + Math.abs(refundDiff).toFixed(2) + '</span>';
         } else {
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">已多退 ' + getCurrencySymbol() + refundDiff.toFixed(2) + '，请注意核对</span>';
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">已多退 ' + getCurrencySymbol() + refundDiff.toFixed(2) + '，请核对</span>';
         }
         html += '</div>';
         html += '<div class="settlement-preview-determine">本次确定：已退 ' + getCurrencySymbol() + refundAmount.toFixed(2) + '</div>';
@@ -25516,7 +25516,7 @@ function settlementUpdatePreview() {
         }
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>合计实收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + totalReceived.toFixed(2) + '</strong></span></div>';
         html += '<div class="settlement-preview-row settlement-preview-result">';
-        var resultText = '跑单费 ' + getCurrencySymbol() + feeAmount.toFixed(2) + '（定金抵扣 ' + getCurrencySymbol() + depositUsed.toFixed(2) + '，本次收款 ' + getCurrencySymbol() + actual.toFixed(2) + '）';
+        var resultText = '应收跑单费 ' + getCurrencySymbol() + feeAmount.toFixed(2);
         var memoEl = document.getElementById('settlementMemoCancelFee');
         var memoText = memoEl && memoEl.value ? String(memoEl.value).trim() : '';
         if (memoText) resultText += '；备注：' + memoText;
@@ -25544,7 +25544,7 @@ function settlementUpdatePreview() {
         }
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>合计实收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + totalReceived.toFixed(2) + '</strong></span></div>';
         html += '<div class="settlement-preview-row settlement-preview-result">';
-        var resultText = '废稿费 ' + getCurrencySymbol() + feeAmount.toFixed(2) + '（定金抵扣 ' + getCurrencySymbol() + depositUsed.toFixed(2) + '，本次收款 ' + getCurrencySymbol() + actual.toFixed(2) + '）';
+        var resultText = '应收废稿费 ' + getCurrencySymbol() + feeAmount.toFixed(2);
         html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">' + resultText + '</span>';
         html += '</div>';
         html += '<div class="settlement-preview-determine">本次确定：本次收款 ' + getCurrencySymbol() + actual.toFixed(2) + '，合计实收 ' + getCurrencySymbol() + totalReceived.toFixed(2) + (refundExcess > 0 ? '；待退定金 ' + getCurrencySymbol() + refundExcess.toFixed(2) : '') + '</div>';
@@ -25677,9 +25677,9 @@ function settlementUpdatePreview() {
         if (Math.abs(diff) < 0.005) {
             html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">已结清</span>';
         } else if (diff > 0) {
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">多收 ' + getCurrencySymbol() + diff.toFixed(2) + '，待退款</span>';
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">多收客户 ' + getCurrencySymbol() + diff.toFixed(2) + '，需退款</span>';
         } else {
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">少收 ' + getCurrencySymbol() + Math.abs(diff).toFixed(2) + '，客户补款</span>';
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">少收 ' + getCurrencySymbol() + Math.abs(diff).toFixed(2) + '，需客户补款</span>';
         }
         html += '</div>';
     }
