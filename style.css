@@ -9612,6 +9612,12 @@ html.theme-dark .settlement-preview-panel {
     margin-left: 0.75rem;
 }
 
+.settlement-preview-separator {
+    height: 1px;
+    background: var(--border-color);
+    margin: 0.6rem 0;
+}
+
 .settlement-preview-result {
     margin-top: 0.5rem;
     padding-top: 0.5rem;
