@@ -9407,7 +9407,7 @@ function getSettlementDiscountTotal(receivable, discountReasons) {
 }
 
 // normal 结单的「实收」展示口径（记录卡片 / 统计收入通用）：
-// 多收必退（减少制品后定金超过折后应收，差额退还客户），客户净支付 = min(合计实收, 折后应收)。
+// 多收必退（减少制品后定金超过优惠后应收，差额退还客户），客户净支付 = min(合计实收, 优惠后应收)。
 // 其余结算类型（撤单费/废稿费等）合计实收本身就是应收额，不存在多收，原样返回。
 function getSettlementNetReceived(item) {
     var actual = getSettlementActualAmount(item);
@@ -9647,7 +9647,7 @@ function applyRecordFilters() {
 
         var actualAmount = receivableAmount; // net actual
         // 结算单实收口径：撤单/废稿费用由定金抵扣时 settlement.amount 可能是 0，取「合计实收」；
-        // normal 结单多收必退，取净支付 min(合计实收, 折后应收)，避免"大字 470 > 划线 330.30"的涨价式展示
+        // normal 结单多收必退，取净支付 min(合计实收, 优惠后应收)，避免"大字 470 > 划线 330.30"的涨价式展示
         var _recordSettledActual = getSettlementNetReceived(item);
         if (_recordSettledActual != null) actualAmount = _recordSettledActual;
         var expectedCount = item && item.expectedProductCount ? Number(item.expectedProductCount) : 0;
@@ -10343,7 +10343,7 @@ function getStatsOrderStatus(item) {
 function getStatsAmount(item, amountBasis, giftMode) {
     if (!item) return 0;
     // 结算单实收口径：撤单/废稿费用由定金抵扣时 settlement.amount 可能是 0，取「合计实收」；
-    // normal 结单多收必退，取净支付 min(合计实收, 折后应收)，避免退款部分虚增收入
+    // normal 结单多收必退，取净支付 min(合计实收, 优惠后应收)，避免退款部分虚增收入
     var _statsSettledAmount = getSettlementNetReceived(item);
     if (_statsSettledAmount != null) return _statsSettledAmount;
     if (amountBasis === 'totalProductsPrice') return Number(item.totalProductsPrice) || 0;
@@ -16905,9 +16905,9 @@ function generateQuote() {
                 var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
 
                 // 顶部"实付金额/已收定金"已展示原价和定金，结算块不再重复
-                // 只保留结算优惠、折后应收、本次收款（有值才显示）、合计实收（有值才显示）、结算结果
+                // 只保留结算优惠、优惠后应收、本次收款（有值才显示）、合计实收（有值才显示）、结算结果
                 if (receiptTotalDiscountAll > 0) {
-                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>折后应收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
+                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>优惠后应收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
                 }
                 // 本次收款和合计实收：只有本次实际收了钱才显示
                 // 如果本次收款为0，说明只走了定金结算，顶部已展示定金，不需要重复
@@ -25612,10 +25612,10 @@ function settlementUpdatePreview() {
         }
         
         // 结单计算逻辑：两阶段清晰流转
-        // 【应收取多少】企划原价 → 结算优惠 → 折后应收
+        // 【应收取多少】企划原价 → 结算优惠 → 优惠后应收
         // 【实际收了多少】已收定金 → 本次收款 → 合计实收
         // 【差额】结算结果
-        html += '<div class="settlement-preview-calc-note">折后应收 = 企划原价 − 结算优惠；合计实收 = 已收定金 + 本次收款</div>';
+        html += '<div class="settlement-preview-calc-note">优惠后应收 = 企划原价 − 结算优惠；合计实收 = 已收定金 + 本次收款</div>';
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>企划金额（原价）：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + receivable.toFixed(2) + '</strong></span></div>';
         // 统一计算优惠金额（不管有没有优惠都算，便于后面 diff 使用）
         // 防御：若 entry 同时有 amount 和 rate（保存时补算的回填场景），只看 amount，避免双重计算
@@ -25671,7 +25671,7 @@ function settlementUpdatePreview() {
             html += '</div>';
         }
         if (totalDiscountAll > 0) {
-            html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>折后应收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + afterDiscountReceivable.toFixed(2) + '</strong></span></div>';
+            html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>优惠后应收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + afterDiscountReceivable.toFixed(2) + '</strong></span></div>';
         }
         // 分隔：实际收取部分
         html += '<div class="settlement-preview-separator"></div>';
