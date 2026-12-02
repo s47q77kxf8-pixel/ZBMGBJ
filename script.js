@@ -16803,14 +16803,16 @@ function generateQuote() {
         html += `<div class="receipt-settlement-title" style="font-weight:bold;text-align:center;margin-bottom:0.25rem;">结算结果</div>`;
         html += `<div class="receipt-settlement-subtitle" style="font-size:0.8em;color:#888;text-align:center;margin-bottom:0.35rem;">（以下为结算结果，收费/退款以撤单·废稿·结算页确认为准）</div>`;
 
-        // 结算类型与基础行
+        // 结算类型与基础行（normal结单砍此行，结算块标题已说明；其他类型保留）
         var typeText = '';
         if (st.type === 'full_refund') typeText = '撤单（退全款）';
         else if (st.type === 'cancel_with_fee') typeText = '撤单（收跑单费）';
         else if (st.type === 'waste_fee') typeText = '废稿结算';
         else if (st.type === 'normal') typeText = '正常结单';
         else typeText = st.type;
-        html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算类型：</strong>${typeText}</div></div>`;
+        if (st.type !== 'normal') {
+            html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算类型：</strong>${typeText}</div></div>`;
+        }
 
         if (st.type === 'full_refund') {
             // 撤单退全款：强调本单作废与“需退金额”
@@ -16832,12 +16834,7 @@ function generateQuote() {
             }
             html += `</div></div>`;
         } else {
-            // 非退全款场景：cancel_with_fee、waste_fee 单独输出（定金抵扣逻辑），其余先输出已收定金+本次收款
-            // 小票结算区不重复上方已展示的「已收定金」，仅展示与本次结算相关的金额
-            if (st.type !== 'cancel_with_fee' && st.type !== 'waste_fee') {
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>本次收款：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${actual.toFixed(2)}</div></div>`;
-            }
-
+            // 非退全款场景：cancel_with_fee、waste_fee 单独输出（定金抵扣逻辑），normal 结单内部自行处理
             if (st.type === 'cancel_with_fee') {
                 // 撤单收跑单费：小票不展示已收定金、定金抵扣，结算结果只写金额
                 var feeAmount = (st.cancelFee && st.cancelFee.feeAmount != null && isFinite(st.cancelFee.feeAmount)) ? Number(st.cancelFee.feeAmount) : (actual + dep);
@@ -16907,16 +16904,17 @@ function generateQuote() {
                 var receiptTotalDiscountAll = receiptTotalAmtOnly + receiptTotalRateDiscount;
                 var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
 
-                // 两阶段清晰流转：应收取多少 → 实际收了多少 → 结算结果
-                // 【应收取多少】企划原价 → 结算优惠 → 折后应收
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>企划金额（原价）：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receivable.toFixed(2)}</div></div>`;
+                // 顶部"实付金额/已收定金"已展示原价和定金，结算块不再重复
+                // 只保留结算优惠、折后应收、本次收款（有值才显示）、合计实收（有值才显示）、结算结果
                 if (receiptTotalDiscountAll > 0) {
                     html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>折后应收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
                 }
-                // 【实际收了多少】定金 → 本次收款 → 合计实收
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label">已收定金：</div><div class="receipt-summary-value">${getCurrencySymbol()}${dep.toFixed(2)}</div></div>`;
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label">本次收款：</div><div class="receipt-summary-value">${getCurrencySymbol()}${actual.toFixed(2)}</div></div>`;
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${totalReceived.toFixed(2)}</strong></div></div>`;
+                // 本次收款和合计实收：只有本次实际收了钱才显示
+                // 如果本次收款为0，说明只走了定金结算，顶部已展示定金，不需要重复
+                if (actual > 0.005) {
+                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label">本次收款：</div><div class="receipt-summary-value">${getCurrencySymbol()}${actual.toFixed(2)}</div></div>`;
+                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${totalReceived.toFixed(2)}</strong></div></div>`;
+                }
 
                 // 结算结果：小票是结算完成后的凭证，多收已退，少收待补
                 var diff = totalReceived - receiptAfterDiscountReceivable;
