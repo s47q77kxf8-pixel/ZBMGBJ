@@ -16889,10 +16889,6 @@ function generateQuote() {
                     });
                 }
 
-                // 合计实收与结算结果（正常结单：企划金额=应收，定金抵扣应收，本次收款，合计实收）
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>企划金额（应收）：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receivable.toFixed(2)}</div></div>`;
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceived.toFixed(2)}</div></div>`;
-
                 // 统一计算总优惠（amount + rate），与结算预览口径一致
                 var receiptTotalAmtOnly = 0;
                 var receiptProductRateOnly = 1;
@@ -16907,14 +16903,22 @@ function generateQuote() {
                 var receiptTotalDiscountAll = receiptTotalAmtOnly + receiptTotalRateDiscount;
                 var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
 
+                // 金额三行：企划原价 → 折后应收 → 合计实收（应收口径以折后为准）
+                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>企划金额（原价）：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receivable.toFixed(2)}</div></div>`;
+                if (receiptTotalDiscountAll > 0) {
+                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>折后应收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</div></div>`;
+                }
+                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceived.toFixed(2)}</div></div>`;
+
+                // 结算结果：最终状态，一行紧凑显示
                 var diff = totalReceived - receiptAfterDiscountReceivable;
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">`;
                 if (Math.abs(diff) < 0.005) {
                     html += `已结清`;
-                } else if (diff < 0) {
-                    html += `本次共减免 ${getCurrencySymbol()}${receiptTotalDiscountAll.toFixed(2)}`;
+                } else if (diff > 0) {
+                    html += `多收 ${getCurrencySymbol()}${diff.toFixed(2)}，待退款`;
                 } else {
-                    html += `多收 ${getCurrencySymbol()}${diff.toFixed(2)}，应找零/退款给客户`;
+                    html += `少收 ${getCurrencySymbol()}${Math.abs(diff).toFixed(2)}，客户补款`;
                 }
                 html += `</div></div>`;
             } else if (st.type === 'waste_fee') {
@@ -25601,9 +25605,9 @@ function settlementUpdatePreview() {
             if (otherEntry.amount || otherEntry.rate) discountReasons.push(otherEntry);
         }
         
-        // 结单计算逻辑：企划金额（应收）→ 已收定金 → 本次应收 → 结算优惠 → 合计实收 → 本次收款
+        // 结单计算逻辑：企划原价 → 结算优惠 → 折后应收 → 合计实收 → 结算结果
         html += '<div class="settlement-preview-calc-note">计算：合计实收 = 已收定金 + 本次收款；本次收款默认本次应收，可在此处直接修改。</div>';
-        html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>企划金额（应收）：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + receivable.toFixed(2) + '</strong></span></div>';
+        html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>企划金额（原价）：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + receivable.toFixed(2) + '</strong></span></div>';
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label">已收定金：</span><span class="settlement-preview-value">' + getCurrencySymbol() + deposit.toFixed(2) + '</span></div>';
         if (deposit > 0) {
             var tailBeforeDiscount = Math.max(0, receivable - deposit);
@@ -25661,6 +25665,9 @@ function settlementUpdatePreview() {
             }
             html += '</div>';
         }
+        if (totalDiscountAll > 0) {
+            html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>折后应收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + afterDiscountReceivable.toFixed(2) + '</strong></span></div>';
+        }
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>合计实收：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + totalReceived.toFixed(2) + '</strong></span></div>';
         html += '<div class="settlement-preview-row"><span class="settlement-preview-label"><strong>本次收款：</strong></span><span class="settlement-preview-value"><strong>' + getCurrencySymbol() + actual.toFixed(2) + '</strong></span></div>';
         
@@ -25668,10 +25675,10 @@ function settlementUpdatePreview() {
         html += '<div class="settlement-preview-row settlement-preview-result">';
         if (Math.abs(diff) < 0.005) {
             html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">已结清</span>';
-        } else if (diff < 0) {
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">本次共减免 ' + getCurrencySymbol() + totalDiscountAll.toFixed(2) + '</span>';
+        } else if (diff > 0) {
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">多收 ' + getCurrencySymbol() + diff.toFixed(2) + '，待退款</span>';
         } else {
-            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">多收 ' + getCurrencySymbol() + diff.toFixed(2) + '，应找零/退款给客户</span>';
+            html += '<span class="settlement-preview-label">结算结果：</span><span class="settlement-preview-value">少收 ' + getCurrencySymbol() + Math.abs(diff).toFixed(2) + '，客户补款</span>';
         }
         html += '</div>';
         html += '<div class="settlement-preview-determine">本次确定：本次收款 ' + getCurrencySymbol() + actual.toFixed(2) + '，合计实收 ' + getCurrencySymbol() + totalReceived.toFixed(2) + '</div>';
