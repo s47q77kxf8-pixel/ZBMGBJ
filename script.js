@@ -16803,16 +16803,14 @@ function generateQuote() {
         html += `<div class="receipt-settlement-title" style="font-weight:bold;text-align:center;margin-bottom:0.25rem;">结算结果</div>`;
         html += `<div class="receipt-settlement-subtitle" style="font-size:0.8em;color:#888;text-align:center;margin-bottom:0.35rem;">（以下为结算结果，收费/退款以撤单·废稿·结算页确认为准）</div>`;
 
-        // 结算类型与基础行（normal结单砍此行，结算块标题已说明；其他类型保留）
+        // 结算类型：所有类型都显示，客户能清楚这张单是怎么结的
         var typeText = '';
         if (st.type === 'full_refund') typeText = '撤单（退全款）';
         else if (st.type === 'cancel_with_fee') typeText = '撤单（收跑单费）';
         else if (st.type === 'waste_fee') typeText = '废稿结算';
         else if (st.type === 'normal') typeText = '正常结单';
         else typeText = st.type;
-        if (st.type !== 'normal') {
-            html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算类型：</strong>${typeText}</div></div>`;
-        }
+        html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算类型：</strong>${typeText}</div></div>`;
 
         if (st.type === 'full_refund') {
             // 撤单退全款：强调本单作废与“需退金额”
