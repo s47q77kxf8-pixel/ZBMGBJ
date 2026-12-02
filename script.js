@@ -16902,22 +16902,25 @@ function generateQuote() {
                 var receiptTotalDiscountAll = receiptTotalAmtOnly + receiptTotalRateDiscount;
                 var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
 
-                // 完整闭环：每一步客户都能验算，不能省
-                // 【优惠环节】原价 → 减优惠 → 优惠后应付
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>企划金额（原价）：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receivable.toFixed(2)}</div></div>`;
+                // 三阶段清晰流转：优惠结算 → 收款结算 → 结算结果
+                // 顶部"实付金额"就是企划原价，结算块不再重复"企划金额（原价）"行
+                // 但"已收定金"必须在结算块内出现——客户从上往下读，合计实收里的定金来源不能断链
+                
+                // ── 优惠结算 ──
                 if (receiptTotalDiscountAll > 0) {
                     html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>优惠后应付：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
                 }
-                // 【收款环节】定金 → 本次收款 → 合计实收（客户自己算不出，必须给）
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label">已收定金：</div><div class="receipt-summary-value">${getCurrencySymbol()}${dep.toFixed(2)}</div></div>`;
+                
+                // ── 收款结算 ──
+                html += `<div class="receipt-summary-row" style="margin-top:0.35em;border-top:1px dashed var(--border-color);padding-top:0.35em;"><div class="receipt-summary-label">已收定金：</div><div class="receipt-summary-value">${getCurrencySymbol()}${dep.toFixed(2)}</div></div>`;
                 if (actual > 0.005) {
                     html += `<div class="receipt-summary-row"><div class="receipt-summary-label">本次收款：</div><div class="receipt-summary-value">${getCurrencySymbol()}${actual.toFixed(2)}</div></div>`;
                 }
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${totalReceived.toFixed(2)}</strong></div></div>`;
 
-                // 结算结果：小票是结算完成后的凭证，多收已退，少收待补
+                // ── 结算结果 ──
                 var diff = totalReceived - receiptAfterDiscountReceivable;
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">`;
+                html += `<div class="receipt-summary-row" style="margin-top:0.35em;border-top:1px solid var(--border-color);padding-top:0.35em;"><div class="receipt-summary-label"><strong>结算结果：</strong></div><div class="receipt-summary-value">`;
                 if (Math.abs(diff) < 0.005) {
                     html += `已结清`;
                 } else if (diff > 0) {
