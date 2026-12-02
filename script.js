@@ -9389,6 +9389,34 @@ function getSettlementActualAmount(item) {
     return st.amount != null ? (Number(st.amount) || 0) : null;
 }
 
+// 结算优惠合计（固定金额 + 折扣两类），口径与结算页预览、小票一致：
+// 固定金额直接累加；折扣按 (应收 − 已减固定金额) × (1 − 各折扣率连乘) 计算。
+function getSettlementDiscountTotal(receivable, discountReasons) {
+    var amtTotal = 0, rateProduct = 1, hasRate = false;
+    (Array.isArray(discountReasons) ? discountReasons : []).forEach(function (e) {
+        if (!e) return;
+        var a = e.amount != null && isFinite(e.amount) ? Number(e.amount) : 0;
+        if (a > 0) amtTotal += a;
+        var r = (e.rate != null && isFinite(e.rate) && e.rate > 0) ? e.rate : null;
+        if (r != null) { rateProduct *= r; hasRate = true; }
+    });
+    var base = Math.max(0, (Number(receivable) || 0) - amtTotal);
+    return amtTotal + (hasRate ? base * (1 - rateProduct) : 0);
+}
+
+// normal 结单的「实收」展示口径（记录卡片 / 统计收入通用）：
+// 多收必退（减少制品后定金超过折后应收，差额退还客户），客户净支付 = min(合计实收, 折后应收)。
+// 其余结算类型（撤单费/废稿费等）合计实收本身就是应收额，不存在多收，原样返回。
+function getSettlementNetReceived(item) {
+    var actual = getSettlementActualAmount(item);
+    if (actual == null) return null;
+    if (!item || !item.settlement || item.settlement.type !== 'normal') return actual;
+    var receivable = getRecordReceivableAmount(item);
+    if (!(Number(receivable) > 0)) return actual;
+    var afterDisc = Math.max(0, receivable - getSettlementDiscountTotal(receivable, item.settlement.discountReasons));
+    return Math.min(actual, afterDisc);
+}
+
 // 定金标签：收齐全款显示「已全款」（绿色），仅收部分显示「已收定」（默认绿色系tag）
 // 返回 null 表示没有已收定金，否则返回 { text: '已全款' | '已收定', cssClass: string }
 function getDepositTagInfo(item) {
@@ -9616,8 +9644,9 @@ function applyRecordFilters() {
             : (receivableAmount || 0) + (platformFeeAmt || 0);
 
         var actualAmount = receivableAmount; // net actual
-        // 结算单以「合计实收」为准：撤单/废稿的费用由定金抵扣，settlement.amount 只是本次收款（可能为 0）
-        var _recordSettledActual = getSettlementActualAmount(item);
+        // 结算单实收口径：撤单/废稿费用由定金抵扣时 settlement.amount 可能是 0，取「合计实收」；
+        // normal 结单多收必退，取净支付 min(合计实收, 折后应收)，避免"大字 470 > 划线 330.30"的涨价式展示
+        var _recordSettledActual = getSettlementNetReceived(item);
         if (_recordSettledActual != null) actualAmount = _recordSettledActual;
         var expectedCount = item && item.expectedProductCount ? Number(item.expectedProductCount) : 0;
         const hasSettlementWithDiff = item && item.settlement && (receivableAmount == null || Math.abs((actualAmount || 0) - (receivableAmount || 0)) > 0.001);
@@ -10311,8 +10340,9 @@ function getStatsOrderStatus(item) {
 
 function getStatsAmount(item, amountBasis, giftMode) {
     if (!item) return 0;
-    // 结算单取「合计实收」口径（撤单/废稿费用由定金抵扣时，settlement.amount 只是本次收款，可能为 0）
-    var _statsSettledAmount = getSettlementActualAmount(item);
+    // 结算单实收口径：撤单/废稿费用由定金抵扣时 settlement.amount 可能是 0，取「合计实收」；
+    // normal 结单多收必退，取净支付 min(合计实收, 折后应收)，避免退款部分虚增收入
+    var _statsSettledAmount = getSettlementNetReceived(item);
     if (_statsSettledAmount != null) return _statsSettledAmount;
     if (amountBasis === 'totalProductsPrice') return Number(item.totalProductsPrice) || 0;
     return Number(item.agreedAmount != null ? item.agreedAmount : item.finalTotal) || 0;
