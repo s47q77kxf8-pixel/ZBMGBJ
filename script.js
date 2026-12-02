@@ -16907,12 +16907,16 @@ function generateQuote() {
                 var receiptTotalDiscountAll = receiptTotalAmtOnly + receiptTotalRateDiscount;
                 var receiptAfterDiscountReceivable = Math.max(0, receivable - receiptTotalDiscountAll);
 
-                // 金额三行：企划原价 → 折后应收 → 合计实收（应收口径以折后为准）
+                // 两阶段清晰流转：应收取多少 → 实际收了多少 → 结算结果
+                // 【应收取多少】企划原价 → 结算优惠 → 折后应收
                 html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>企划金额（原价）：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receivable.toFixed(2)}</div></div>`;
                 if (receiptTotalDiscountAll > 0) {
-                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>折后应收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</div></div>`;
+                    html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>折后应收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${receiptAfterDiscountReceivable.toFixed(2)}</strong></div></div>`;
                 }
-                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value">${getCurrencySymbol()}${totalReceived.toFixed(2)}</div></div>`;
+                // 【实际收了多少】定金 → 本次收款 → 合计实收
+                html += `<div class="receipt-summary-row"><div class="receipt-summary-label">已收定金：</div><div class="receipt-summary-value">${getCurrencySymbol()}${dep.toFixed(2)}</div></div>`;
+                html += `<div class="receipt-summary-row"><div class="receipt-summary-label">本次收款：</div><div class="receipt-summary-value">${getCurrencySymbol()}${actual.toFixed(2)}</div></div>`;
+                html += `<div class="receipt-summary-row"><div class="receipt-summary-label"><strong>合计实收：</strong></div><div class="receipt-summary-value"><strong>${getCurrencySymbol()}${totalReceived.toFixed(2)}</strong></div></div>`;
 
                 // 结算结果：小票是结算完成后的凭证，多收已退，少收待补
                 var diff = totalReceived - receiptAfterDiscountReceivable;
