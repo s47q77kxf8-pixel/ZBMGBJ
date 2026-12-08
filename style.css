@@ -331,6 +331,30 @@ html.theme-dark .mg-dp-quick {
 html.theme-dark .mg-dp-quick:hover {
     background: #2f2f35;
 }
+html.theme-dark .mg-dp-quick.is-reset {
+    color: #f87171;
+    border-color: #7f1d1d;
+}
+html.theme-dark .mg-dp-quick.is-reset:hover {
+    background: rgba(248, 113, 113, 0.12);
+}
+html.theme-dark .mg-dp-seg {
+    background: #27272a;
+    border-color: #3f3f46;
+}
+html.theme-dark .mg-dp-seg.is-active {
+    border-color: #60a5fa;
+    background: rgba(96, 165, 250, 0.14);
+}
+html.theme-dark .mg-dp-seg-label {
+    color: #8b8b93;
+}
+html.theme-dark .mg-dp-seg-val {
+    color: #e5e5e5;
+}
+html.theme-dark .mg-dp-seg-val.is-empty {
+    color: #71717a;
+}
 html.theme-dark .schedule-selected-column-overlay {
     background: #3b82f6;
     box-shadow: 0 0 0 1px #3b82f6;
@@ -7948,9 +7972,55 @@ html.theme-dark .other-fee-amount-input {
     color: var(--primary-color, #3b82f6);
     font-weight: 600;
 }
+/* 顶部起止条：一个面板内设置开始与结束，点哪端编辑哪端 */
+.mg-dp-range {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-bottom: 6px;
+}
+.mg-dp-seg {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 2px;
+    border: 1px solid #e5e7eb;
+    background: #fff;
+    border-radius: 7px;
+    cursor: pointer;
+    overflow: hidden;
+}
+.mg-dp-seg.is-active {
+    border-color: var(--primary-color, #3b82f6);
+    background: rgba(59, 130, 246, 0.08);
+}
+.mg-dp-seg-label {
+    font-size: 0.66rem;
+    color: #6b7280;
+    flex: 0 0 auto;
+}
+.mg-dp-seg-val {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #111827;
+    white-space: nowrap;
+}
+.mg-dp-seg-val.is-empty {
+    font-weight: 400;
+    color: #9ca3af;
+}
+.mg-dp-seg-arrow {
+    flex: 0 0 auto;
+    font-size: 0.7rem;
+    color: #9ca3af;
+}
 /* 底部快捷操作 */
 .mg-dp-foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px;
     margin-top: 6px;
@@ -7969,6 +8039,15 @@ html.theme-dark .other-fee-amount-input {
 }
 .mg-dp-quick:hover {
     background: #f3f4f6;
+}
+/* 「重置两端」单独占一行 */
+.mg-dp-quick.is-reset {
+    flex: 1 1 100%;
+    color: #dc2626;
+    border-color: #fecaca;
+}
+.mg-dp-quick.is-reset:hover {
+    background: #fef2f2;
 }
 .schedule-calendar-cell .schedule-cell-bars {
     flex: 1;
