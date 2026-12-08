@@ -20093,12 +20093,13 @@ function deleteAnonymousFeedback(id) {
 })();
 
 // 更新日志：版本号 + 最近更新内容 + 新版本提示
-const APP_VERSION = '20261209-0025';
+const APP_VERSION = '20261209-0026';
 const APP_CHANGELOG = [
     {
         date: '2026-12-09',
         items: [
             '【日期】起止日期改为左右两个日历同时显示：左边直接点开始、右边直接点结束，不用来回切换',
+            '【日期】两张卡片显示相邻两个月（左本月、右下月），翻月时保持连续，不再两张都停在同一月',
             '【日期】选完开始后仍按默认工期自动算出截稿，也可用「+5天 / +10天」一键改成固定工期，可反复覆盖',
             '【日期】日期面板不再自动关闭：两端填完点面板外关闭即可；只想填一端时同样点外面关闭',
             '【日期】新增「重置两端」一次清空两端；每栏的「清空」只清自己那一端',
@@ -21975,6 +21976,15 @@ function mgDpDiffDays(a, b) {
     return Math.round(Math.abs(da - db) / 86400000);
 }
 
+// 年月换算成连续序号，便于跨年加减（12 月 +1 → 次年 1 月）
+function mgDpMonthIdx(y, m) {
+    return y * 12 + (m - 1);
+}
+
+function mgDpFromIdx(idx) {
+    return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
+}
+
 // 触发既有联动（calculateDeadline / 筛选刷新等）
 function mgDpFireChange(input) {
     try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
@@ -22070,22 +22080,32 @@ function mgOpenDatePicker(input, anchor) {
         mgDpState.year = parseInt(v.slice(0, 4), 10);
         mgDpState.month = parseInt(v.slice(5, 7), 10);
     } else {
-        // 左右两栏各自定位：有值落在本月，无值跟随另一端，都没有则落到今天
+        // 两张卡片显示相邻两个月：有值的端落在自己的月份，空的那端紧接相邻月；
+        // 两端都为空时左栏本月、右栏下月
         var sv = mgDpValidYmd(document.getElementById(info.start));
         var ev = mgDpValidYmd(document.getElementById(info.end));
-        var focusV = info.role === 'start' ? sv : ev;
-        var otherV = info.role === 'start' ? ev : sv;
-        var base = focusV || otherV || today;
-        var sy = sv ? parseInt(sv.slice(0, 4), 10) : parseInt(base.slice(0, 4), 10);
-        var sm = sv ? parseInt(sv.slice(5, 7), 10) : parseInt(base.slice(5, 7), 10);
-        var ey = ev ? parseInt(ev.slice(0, 4), 10) : sy;
-        var em = ev ? parseInt(ev.slice(5, 7), 10) : sm;
+        var todayIdx = mgDpMonthIdx(parseInt(today.slice(0, 4), 10), parseInt(today.slice(5, 7), 10));
+        var sIdx, eIdx;
+        if (sv && ev) {
+            sIdx = mgDpMonthIdx(parseInt(sv.slice(0, 4), 10), parseInt(sv.slice(5, 7), 10));
+            eIdx = mgDpMonthIdx(parseInt(ev.slice(0, 4), 10), parseInt(ev.slice(5, 7), 10));
+        } else if (sv) {
+            sIdx = mgDpMonthIdx(parseInt(sv.slice(0, 4), 10), parseInt(sv.slice(5, 7), 10));
+            eIdx = sIdx + 1;
+        } else if (ev) {
+            eIdx = mgDpMonthIdx(parseInt(ev.slice(0, 4), 10), parseInt(ev.slice(5, 7), 10));
+            sIdx = eIdx - 1;
+        } else {
+            sIdx = todayIdx;
+            eIdx = todayIdx + 1;
+        }
+        var sCol = mgDpFromIdx(sIdx), eCol = mgDpFromIdx(eIdx);
         mgDpState.cols = {
-            start: { y: sy, m: sm, mode: 'days' },
-            end: { y: ey, m: em, mode: 'days' }
+            start: { y: sCol.y, m: sCol.m, mode: 'days' },
+            end: { y: eCol.y, m: eCol.m, mode: 'days' }
         };
-        mgDpState.year = sy;
-        mgDpState.month = sm;
+        mgDpState.year = sCol.y;
+        mgDpState.month = sCol.m;
     }
     mgRenderDatePicker();
     mgDpPosition();
@@ -22232,10 +22252,24 @@ function mgRenderDatePicker() {
     panel.innerHTML = mgDpColHtml('', '', col, mgDpValidYmd(mgDpState.input), '', '', '', 'single');
 }
 
+// 翻月：两栏本来是相邻月时一起平移，保持始终看到连续两个月
 function mgDpShiftMonth(delta, role) {
     var c = mgDpColState(role);
     var d = new Date(c.y, c.m - 1 + delta, 1);
-    mgDpSetCol(role, { y: d.getFullYear(), m: d.getMonth() + 1, mode: 'days' });
+    var ny = d.getFullYear(), nm = d.getMonth() + 1;
+    if (role === 'start' || role === 'end') {
+        var otherRole = role === 'start' ? 'end' : 'start';
+        var oc = mgDpColState(otherRole);
+        var gap = role === 'start' ? 1 : -1;
+        var adjacent = mgDpMonthIdx(oc.y, oc.m) === mgDpMonthIdx(c.y, c.m) + gap;
+        mgDpSetCol(role, { y: ny, m: nm, mode: 'days' });
+        if (adjacent) {
+            var o = mgDpFromIdx(mgDpMonthIdx(ny, nm) + gap);
+            mgDpSetCol(otherRole, { y: o.y, m: o.m, mode: 'days' });
+        }
+    } else {
+        mgDpSetCol(role, { y: ny, m: nm, mode: 'days' });
+    }
     mgRenderDatePicker();
     mgDpPosition();
 }
@@ -22384,9 +22418,10 @@ function mgDpResetPair() {
     if (mgDpValidYmd(sIn)) { sIn.value = ''; mgDpFireChange(sIn); }
     var today = toYmd(new Date());
     var y = parseInt(today.slice(0, 4), 10), m = parseInt(today.slice(5, 7), 10);
+    var nextCol = mgDpFromIdx(mgDpMonthIdx(y, m) + 1);
     mgDpState.cols = {
         start: { y: y, m: m, mode: 'days' },
-        end: { y: y, m: m, mode: 'days' }
+        end: { y: nextCol.y, m: nextCol.m, mode: 'days' }
     };
     mgRenderDatePicker();
     mgDpPosition();
