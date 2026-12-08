@@ -20093,15 +20093,16 @@ function deleteAnonymousFeedback(id) {
 })();
 
 // 更新日志：版本号 + 最近更新内容 + 新版本提示
-const APP_VERSION = '20261209-0024';
+const APP_VERSION = '20261209-0025';
 const APP_CHANGELOG = [
     {
         date: '2026-12-09',
         items: [
-            '【日期】起止日期改为在同一面板内设置：顶部可在「开始 / 结束」间切换，两端填满自动关闭',
-            '【日期】只填一端照旧可用：选完一端后点面板外关闭即可，不会强制补全另一端',
-            '【日期】新增「重置两端」一键清空起止日期；「清空」只清当前正在编辑的那一端',
-            '【日期】起止倒挂时自动交换两端，面板底部显示两端相隔天数'
+            '【日期】起止日期改为左右两个日历同时显示：左边直接点开始、右边直接点结束，不用来回切换',
+            '【日期】选完开始后仍按默认工期自动算出截稿，也可用「+5天 / +10天」一键改成固定工期，可反复覆盖',
+            '【日期】日期面板不再自动关闭：两端填完点面板外关闭即可；只想填一端时同样点外面关闭',
+            '【日期】新增「重置两端」一次清空两端；每栏的「清空」只清自己那一端',
+            '【日期】起止倒挂时自动交换两端，底部显示两端相隔天数'
         ]
     },
     {
@@ -21932,9 +21933,9 @@ var MG_DP_INPUT_IDS = [
     'customerDiscountStartDate', 'customerDiscountEndDate',
     'folderStartTimeInput', 'folderDeadlineInput', 'folderCustomTimeInput'
 ];
-var mgDpState = { input: null, anchor: null, year: 0, month: 0, mode: 'days' };
+var mgDpState = { input: null, anchor: null, year: 0, month: 0, mode: 'days', cols: null };
 var MG_DP_MONTH_NAMES = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
-// 起止日期配对：[开始, 结束]。schedule 类用工期档按钮（+5/+10 天），range 类用月初/月末按钮
+// 起止日期配对：[开始, 结束]。schedule 类结束端用工期档按钮（+5/+10 天），range 类用法到月首/月末按钮
 var MG_DP_PAIR_RANGES = [
     { kind: 'schedule', start: 'startTime', end: 'deadline' },
     { kind: 'schedule', start: 'folderStartTimeInput', end: 'folderDeadlineInput' },
@@ -21974,15 +21975,6 @@ function mgDpDiffDays(a, b) {
     return Math.round(Math.abs(da - db) / 86400000);
 }
 
-function mgDpPairYmd() {
-    if (!mgDpState.input) return '';
-    var info = mgDpPairInfo(mgDpState.input.id);
-    if (!info) return '';
-    var other = document.getElementById(info.other);
-    var v = other ? String(other.value || '') : '';
-    return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
-}
-
 // 触发既有联动（calculateDeadline / 筛选刷新等）
 function mgDpFireChange(input) {
     try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
@@ -22013,8 +22005,14 @@ function mgBindDatePickers() {
         if (e.key === 'Escape' && mgDpState.input) mgDpClose();
     }, true);
     window.addEventListener('resize', mgDpClose);
-    // 面板按打开时锚点定位，页面/弹窗滚动后会错位，直接关闭（捕获阶段覆盖弹窗内滚动）
-    window.addEventListener('scroll', function () { if (mgDpState.input) mgDpClose(); }, true);
+    // 面板按打开时锚点定位，页面/弹窗滚动后会错位，直接关闭（捕获阶段覆盖弹窗内滚动）；
+    // 面板自身内容过高时允许内部滚动，这种滚动不关闭面板
+    window.addEventListener('scroll', function (e) {
+        if (!mgDpState.input) return;
+        var panel = document.getElementById('mgDatePickerPanel');
+        if (panel && e.target && (e.target === panel || panel.contains(e.target))) return;
+        mgDpClose();
+    }, true);
 }
 
 function mgEnsureDpPanel() {
@@ -22023,24 +22021,72 @@ function mgEnsureDpPanel() {
         p = document.createElement('div');
         p.id = 'mgDatePickerPanel';
         p.className = 'mg-dp-panel d-none';
-        // 悬停预览起止区间（触屏无 hover，静态区间高亮已由渲染处理）
-        p.addEventListener('mouseover', mgDpHoverRange);
-        p.addEventListener('mouseleave', mgDpHoverReset);
         document.body.appendChild(p);
     }
     return p;
 }
 
+// 每栏（开始 / 结束）各自的年月状态；未配对的单栏用 mgDpState.year/month/mode
+function mgDpCols() {
+    if (!mgDpState.cols) {
+        var y = mgDpState.year || new Date().getFullYear();
+        var m = mgDpState.month || (new Date().getMonth() + 1);
+        mgDpState.cols = {
+            start: { y: y, m: m, mode: 'days' },
+            end: { y: y, m: m, mode: 'days' }
+        };
+    }
+    return mgDpState.cols;
+}
+
+function mgDpColState(role) {
+    if (role === 'start' || role === 'end') return mgDpCols()[role];
+    return { y: mgDpState.year, m: mgDpState.month, mode: mgDpState.mode };
+}
+
+function mgDpSetCol(role, patch) {
+    if (role === 'start' || role === 'end') {
+        var c = mgDpCols()[role];
+        if (patch.y != null) c.y = patch.y;
+        if (patch.m != null) c.m = patch.m;
+        if (patch.mode) c.mode = patch.mode;
+        return;
+    }
+    if (patch.y != null) mgDpState.year = patch.y;
+    if (patch.m != null) mgDpState.month = patch.m;
+    if (patch.mode) mgDpState.mode = patch.mode;
+}
+
 // anchor 用于定位：部分输入框被隐藏（如排单标题区域的透明日期框），改用可见按钮作锚点
 function mgOpenDatePicker(input, anchor) {
+    var info = input ? mgDpPairInfo(input.id) : null;
     mgDpState.input = input;
     mgDpState.anchor = anchor || input;
     mgDpState.mode = 'days';
-    var v = /^\d{4}-\d{2}-\d{2}$/.test(String((input && input.value) || '')) ? input.value : '';
-    if (!v) v = mgDpPairYmd(); // 本框为空但另一端已选：面板定位到那一端的月份，方便对照着选
-    if (!v) v = toYmd(new Date());
-    mgDpState.year = parseInt(v.slice(0, 4), 10);
-    mgDpState.month = parseInt(v.slice(5, 7), 10);
+    mgDpState.cols = null;
+    var today = toYmd(new Date());
+    if (!info) {
+        var v = mgDpValidYmd(input) || today;
+        mgDpState.year = parseInt(v.slice(0, 4), 10);
+        mgDpState.month = parseInt(v.slice(5, 7), 10);
+    } else {
+        // 左右两栏各自定位：有值落在本月，无值跟随另一端，都没有则落到今天
+        var sv = mgDpValidYmd(document.getElementById(info.start));
+        var ev = mgDpValidYmd(document.getElementById(info.end));
+        var focusV = info.role === 'start' ? sv : ev;
+        var otherV = info.role === 'start' ? ev : sv;
+        var base = focusV || otherV || today;
+        var sy = sv ? parseInt(sv.slice(0, 4), 10) : parseInt(base.slice(0, 4), 10);
+        var sm = sv ? parseInt(sv.slice(5, 7), 10) : parseInt(base.slice(5, 7), 10);
+        var ey = ev ? parseInt(ev.slice(0, 4), 10) : sy;
+        var em = ev ? parseInt(ev.slice(5, 7), 10) : sm;
+        mgDpState.cols = {
+            start: { y: sy, m: sm, mode: 'days' },
+            end: { y: ey, m: em, mode: 'days' }
+        };
+        mgDpState.year = sy;
+        mgDpState.month = sm;
+    }
     mgRenderDatePicker();
     mgDpPosition();
 }
@@ -22060,54 +22106,38 @@ function mgDpPosition() {
     panel.style.top = top + 'px';
 }
 
-// 顶部起止条：一个面板内同时显示开始与结束，点哪端就编辑哪端
-function mgDpRangeHeadHtml() {
-    var info = mgDpActivePair();
-    if (!info) return '';
-    var sv = mgDpValidYmd(document.getElementById(info.start));
-    var ev = mgDpValidYmd(document.getElementById(info.end));
-    function seg(role, label, val) {
-        var active = info.role === role ? ' is-active' : '';
-        return '<button type="button" class="mg-dp-seg' + active + '"'
-            + ' title="' + label + (val ? ' ' + val : ' 未选择') + '"'
-            + ' onclick="mgDpFocusEnd(\'' + role + '\')">'
-            + '<span class="mg-dp-seg-label">' + label + '</span>'
-            + '<span class="mg-dp-seg-val' + (val ? '' : ' is-empty') + '">' + (val || '未选') + '</span>'
-            + '</button>';
-    }
-    return '<div class="mg-dp-range">' + seg('start', '开始', sv)
-        + '<span class="mg-dp-seg-arrow">→</span>' + seg('end', '结束', ev) + '</div>';
+function mgDpWeekdaysHtml() {
+    var html = '<div class="mg-dp-weekdays">';
+    ['一', '二', '三', '四', '五', '六', '日'].forEach(function (w) { html += '<span>' + w + '</span>'; });
+    return html + '</div>';
 }
 
-function mgRenderDatePicker() {
-    var panel = mgEnsureDpPanel();
-    if (mgDpState.mode === 'months') {
-        panel.innerHTML = mgDpRangeHeadHtml() + mgRenderMonthPicker();
-        return;
+// 单栏头部：栏名 + 年月导航（点标题切年月快选）
+function mgDpHeadHtml(role, col, label) {
+    var lab = label ? '<div class="mg-dp-col-label">' + label + '</div>' : '';
+    if (col.mode === 'months') {
+        return lab + '<div class="mg-dp-head">'
+            + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftYear(-1,\'' + role + '\')" aria-label="上一年">‹</button>'
+            + '<button type="button" class="mg-dp-title" onclick="mgDpShowDays(\'' + role + '\')" title="返回日期">'
+            + col.y + '年<span class="mg-dp-caret">▴</span></button>'
+            + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftYear(1,\'' + role + '\')" aria-label="下一年">›</button>'
+            + '</div>';
     }
-    var y = mgDpState.year, m = mgDpState.month;
+    return lab + '<div class="mg-dp-head">'
+        + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftMonth(-1,\'' + role + '\')" aria-label="上一月">‹</button>'
+        + '<button type="button" class="mg-dp-title" onclick="mgDpShowMonths(\'' + role + '\')" title="快速选择年月">'
+        + col.y + '年' + col.m + '月<span class="mg-dp-caret">▾</span></button>'
+        + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftMonth(1,\'' + role + '\')" aria-label="下一月">›</button>'
+        + '</div>';
+}
+
+function mgDpDaysHtml(role, col, selected, other, lo, hi) {
+    var y = col.y, m = col.m;
     var todayYmd = toYmd(new Date());
-    var currentVal = mgDpState.input ? String(mgDpState.input.value || '') : '';
-    var pairYmd = mgDpPairYmd();
-    var rangeLo = '', rangeHi = '';
-    if (pairYmd && /^\d{4}-\d{2}-\d{2}$/.test(currentVal)) {
-        rangeLo = pairYmd < currentVal ? pairYmd : currentVal;
-        rangeHi = pairYmd < currentVal ? currentVal : pairYmd;
-    }
     var daysInMonth = new Date(y, m, 0).getDate();
     var startPad = (new Date(y, m - 1, 1).getDay() + 6) % 7; // 周一为首列，与排单日历一致
     var totalCells = Math.ceil((startPad + daysInMonth) / 7) * 7;
-    var info = mgDpActivePair();
-    // 起止配对时顶部显示两端，点哪端就把编辑焦点切到哪端，一个面板内设完两个日期
-    var html = mgDpRangeHeadHtml() + '<div class="mg-dp-head">'
-        + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftMonth(-1)" aria-label="上一月">‹</button>'
-        + '<button type="button" class="mg-dp-title" onclick="mgDpShowMonths()" title="快速选择年月">'
-        + y + '年' + m + '月<span class="mg-dp-caret">▾</span></button>'
-        + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftMonth(1)" aria-label="下一月">›</button>'
-        + '</div>';
-    html += '<div class="mg-dp-weekdays">';
-    ['一', '二', '三', '四', '五', '六', '日'].forEach(function (w) { html += '<span>' + w + '</span>'; });
-    html += '</div><div class="mg-dp-grid">';
+    var html = mgDpWeekdaysHtml() + '<div class="mg-dp-grid">';
     for (var i = 0; i < totalCells; i++) {
         var dayIndex = i - startPad + 1;
         if (dayIndex < 1 || dayIndex > daysInMonth) {
@@ -22117,9 +22147,9 @@ function mgRenderDatePicker() {
         var dateStr = toYmd(new Date(y, m - 1, dayIndex));
         var cls = 'mg-dp-cell';
         if (dateStr === todayYmd) cls += ' is-today';
-        if (dateStr === currentVal) cls += ' is-selected';
-        if (dateStr === pairYmd && dateStr !== currentVal) cls += ' is-pair';
-        if (rangeLo && dateStr > rangeLo && dateStr < rangeHi) cls += ' is-inrange';
+        if (dateStr === selected) cls += ' is-selected';
+        if (dateStr === other && dateStr !== selected) cls += ' is-pair';
+        if (lo && dateStr > lo && dateStr < hi) cls += ' is-inrange';
         var holiday = mgChinaHolidayInfo(dateStr);
         var tag = '';
         if (holiday) {
@@ -22128,266 +22158,238 @@ function mgRenderDatePicker() {
             var tagTitle = isWork ? '调休补班' : (holiday.name ? ('法定节假日 · ' + holiday.name) : '法定节假日放假');
             tag = '<span class="mg-dp-holiday' + (isWork ? ' is-work' : '') + '" title="' + tagTitle + '">' + tagText + '</span>';
         }
-        html += '<button type="button" class="' + cls + '" data-date="' + dateStr + '" title="' + dateStr + '" onclick="mgDpPick(\'' + dateStr + '\')">'
+        html += '<button type="button" class="' + cls + '" data-date="' + dateStr + '" title="' + dateStr + '"'
+            + ' onclick="mgDpPickDate(\'' + role + '\',\'' + dateStr + '\')">'
             + '<span class="mg-dp-num">' + dayIndex + '</span>' + tag + '</button>';
     }
-    html += '</div>';
-    // 快捷按钮按配对类型差异化：排单类 = 清空/今日/+5天/+10天（工期档），
-    // 筛选类 = 清空/今日/月初/月末；无配对保持 清空/今日。
-    // 配对时 清空 只清当前焦点那端，另加整行的「重置两端」清掉两端
-    var footBtns;
-    if (info && info.kind === 'schedule') {
-        footBtns = [
-            ['清空', 'mgDpClear()'],
-            ['今日', 'mgDpToday()'],
-            ['+5天', 'mgDpOffset(5)'],
-            ['+10天', 'mgDpOffset(10)']
-        ];
-    } else if (info && info.kind === 'range') {
-        footBtns = [
-            ['清空', 'mgDpClear()'],
-            ['今日', 'mgDpToday()'],
-            ['月初', 'mgDpMonthEdge(true)'],
-            ['月末', 'mgDpMonthEdge(false)']
-        ];
-    } else {
-        footBtns = [['清空', 'mgDpClear()'], ['今日', 'mgDpToday()']];
+    return html + '</div>';
+}
+
+function mgDpMonthsHtml(role, col, selected) {
+    var cy = selected ? parseInt(selected.slice(0, 4), 10) : 0;
+    var cm = selected ? parseInt(selected.slice(5, 7), 10) : 0;
+    var html = '<div class="mg-dp-months">';
+    for (var m = 1; m <= 12; m++) {
+        var cls = 'mg-dp-month' + (col.y === cy && m === cm ? ' is-selected' : '');
+        html += '<button type="button" class="' + cls + '" onclick="mgDpSelectMonth(' + m + ',\'' + role + '\')">'
+            + MG_DP_MONTH_NAMES[m - 1] + '</button>';
     }
-    if (info) footBtns.push(['重置两端', 'mgDpResetPair()', ' is-reset']);
-    html += '<div class="mg-dp-foot">'
-        + footBtns.map(function (b) {
-            return '<button type="button" class="mg-dp-quick' + (b[2] || '') + '" onclick="' + b[1] + '">' + b[0] + '</button>';
+    return html + '</div>';
+}
+
+// 单栏快捷行：结束端带工期档（+5/+10 天，参照开始日期），筛选类带月初/月末
+function mgDpFootHtml(role, kind) {
+    var btns;
+    if (role === 'end') {
+        btns = kind === 'range'
+            ? [['清空', 'mgDpClearRole(\'end\')'], ['今日', 'mgDpTodayRole(\'end\')'], ['月初', 'mgDpMonthEdgeRole(\'end\',true)'], ['月末', 'mgDpMonthEdgeRole(\'end\',false)']]
+            : [['清空', 'mgDpClearRole(\'end\')'], ['今日', 'mgDpTodayRole(\'end\')'], ['+5天', 'mgDpOffsetRole(5)'], ['+10天', 'mgDpOffsetRole(10)']];
+    } else if (role === 'start') {
+        btns = kind === 'range'
+            ? [['清空', 'mgDpClearRole(\'start\')'], ['今日', 'mgDpTodayRole(\'start\')'], ['月初', 'mgDpMonthEdgeRole(\'start\',true)'], ['月末', 'mgDpMonthEdgeRole(\'start\',false)']]
+            : [['清空', 'mgDpClearRole(\'start\')'], ['今日', 'mgDpTodayRole(\'start\')']];
+    } else {
+        btns = [['清空', 'mgDpClear()'], ['今日', 'mgDpToday()']];
+    }
+    return '<div class="mg-dp-col-foot">'
+        + btns.map(function (b) {
+            return '<button type="button" class="mg-dp-quick" onclick="' + b[1] + '">' + b[0] + '</button>';
         }).join('')
         + '</div>';
-    // 两端都已选时显示跨度
-    if (pairYmd && /^\d{4}-\d{2}-\d{2}$/.test(currentVal)) {
-        html += '<div class="mg-dp-span">两端相差 ' + mgDpDiffDays(currentVal, pairYmd) + ' 天</div>';
+}
+
+function mgDpColHtml(role, label, col, selected, other, lo, hi, kind) {
+    var html = mgDpHeadHtml(role, col, label);
+    html += col.mode === 'months' ? mgDpMonthsHtml(role, col, selected) : mgDpDaysHtml(role, col, selected, other, lo, hi);
+    return html + mgDpFootHtml(role, kind);
+}
+
+function mgRenderDatePicker() {
+    var panel = mgEnsureDpPanel();
+    var info = mgDpActivePair();
+    if (info) {
+        // 起止配对：左右两个日历同时显示，左边点开始、右边点结束
+        panel.classList.add('is-dual');
+        var sv = mgDpValidYmd(document.getElementById(info.start));
+        var ev = mgDpValidYmd(document.getElementById(info.end));
+        var lo = '', hi = '';
+        if (sv && ev) { lo = sv < ev ? sv : ev; hi = sv < ev ? ev : sv; }
+        var cols = mgDpCols();
+        var html = '<div class="mg-dp-dual">'
+            + '<div class="mg-dp-col">' + mgDpColHtml('start', '开始', cols.start, sv, ev, lo, hi, info.kind) + '</div>'
+            + '<div class="mg-dp-col">' + mgDpColHtml('end', '结束', cols.end, ev, sv, lo, hi, info.kind) + '</div>'
+            + '</div>'
+            + '<div class="mg-dp-dual-foot">'
+            + '<span class="mg-dp-span">' + (sv && ev ? ('两端相差 ' + mgDpDiffDays(sv, ev) + ' 天') : '分别点左右日历选择开始与结束')
+            + '</span>'
+            + '<button type="button" class="mg-dp-quick is-reset" onclick="mgDpResetPair()">重置两端</button>'
+            + '</div>';
+        panel.innerHTML = html;
+        return;
     }
-    panel.innerHTML = html;
+    panel.classList.remove('is-dual');
+    var col = { y: mgDpState.year, m: mgDpState.month, mode: mgDpState.mode };
+    panel.innerHTML = mgDpColHtml('', '', col, mgDpValidYmd(mgDpState.input), '', '', '', 'single');
 }
 
-// 年月快速选择：标题年 + ‹ › 翻年 + 12 个月按钮
-function mgRenderMonthPicker() {
-    var y = mgDpState.year;
-    var curYear = 0, curMonth = 0;
-    if (mgDpState.input) {
-        var cv = String(mgDpState.input.value || '');
-        if (/^\d{4}-\d{2}-\d{2}$/.test(cv)) {
-            curYear = parseInt(cv.slice(0, 4), 10);
-            curMonth = parseInt(cv.slice(5, 7), 10);
-        }
-    }
-    var html = '<div class="mg-dp-head">'
-        + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftYear(-1)" aria-label="上一年">‹</button>'
-        + '<button type="button" class="mg-dp-title" onclick="mgDpShowDays()" title="返回日期">'
-        + y + '年<span class="mg-dp-caret">▴</span></button>'
-        + '<button type="button" class="mg-dp-nav" onclick="mgDpShiftYear(1)" aria-label="下一年">›</button>'
-        + '</div><div class="mg-dp-months">';
-    for (var m = 1; m <= 12; m++) {
-        var cls = 'mg-dp-month';
-        if (y === curYear && m === curMonth) cls += ' is-selected';
-        html += '<button type="button" class="' + cls + '" onclick="mgDpSelectMonth(' + m + ')">' + MG_DP_MONTH_NAMES[m - 1] + '</button>';
-    }
-    html += '</div>';
-    return html;
-}
-
-function mgDpShowMonths() {
-    mgDpState.mode = 'months';
+function mgDpShiftMonth(delta, role) {
+    var c = mgDpColState(role);
+    var d = new Date(c.y, c.m - 1 + delta, 1);
+    mgDpSetCol(role, { y: d.getFullYear(), m: d.getMonth() + 1, mode: 'days' });
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-function mgDpShowDays() {
-    mgDpState.mode = 'days';
+function mgDpShiftYear(delta, role) {
+    var c = mgDpColState(role);
+    mgDpSetCol(role, { y: Math.min(2100, Math.max(1900, c.y + delta)) });
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-function mgDpShiftYear(delta) {
-    mgDpState.year = Math.min(2100, Math.max(1900, mgDpState.year + delta));
+function mgDpSelectMonth(m, role) {
+    mgDpSetCol(role, { m: m, mode: 'days' });
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-function mgDpSelectMonth(m) {
-    mgDpState.month = m;
-    mgDpState.mode = 'days';
+function mgDpShowMonths(role) {
+    mgDpSetCol(role, { mode: 'months' });
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-function mgDpShiftMonth(delta) {
-    var d = new Date(mgDpState.year, mgDpState.month - 1 + delta, 1);
-    mgDpState.year = d.getFullYear();
-    mgDpState.month = d.getMonth() + 1;
+function mgDpShowDays(role) {
+    mgDpSetCol(role, { mode: 'days' });
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-// 写入值并触发 change，让 calculateDeadline / onScheduleDateChange 等既有联动照常执行
+// 未配对输入框：写入后关闭（原单日期选择行为）
 function mgDpCommit(value) {
     var input = mgDpState.input;
-    var old = input ? String(input.value || '') : '';
+    if (!input) return;
+    var old = String(input.value || '');
     var next = value == null ? '' : String(value);
     mgDpClose();
-    if (!input) return;
     if (old === next) return;
     input.value = next;
     mgDpFireChange(input);
 }
 
-// 起止配对：一个面板内设置两端。写入后两端齐全即自动关闭；
-// 只填了一端则把焦点推到空端继续选（点面板外关闭即可只留一个）
-function mgDpSetPaired(role, value) {
+// 同时写入起止两端：先写结束、再写开始，最后校正结束。
+// 开始时间的 change 会让应用按默认工期自动算截稿，这里以显式选择的结束值为准，
+// 避免手选的结束被默认工期覆盖。
+function mgDpWriteBoth(sv, ev) {
     var info = mgDpActivePair();
     if (!info) return;
-    var startIn = document.getElementById(info.start);
-    var endIn = document.getElementById(info.end);
-    var tgt = role === 'start' ? startIn : endIn;
-    var oth = role === 'start' ? endIn : startIn;
-    var beforeT = mgDpValidYmd(tgt);
-    var beforeO = mgDpValidYmd(oth);
-    var t = value || '';
-    var o = beforeO;
-    // 倒挂自动交换：开始晚于结束（或结束早于开始）时互换两端
-    if (t && o && ((role === 'start' && t > o) || (role === 'end' && t < o))) {
-        var tmp = t; t = o; o = tmp;
-        tgt.value = t;
-        oth.value = o;
-        if (beforeT !== t) mgDpFireChange(tgt);
-        if (beforeO !== o) mgDpFireChange(oth);
-    } else {
-        tgt.value = t;
-        if (beforeT !== t) mgDpFireChange(tgt);
-    }
-    // change 可能触发应用自身联动（如默认工期自动算截稿），以 DOM 实际值为准
-    var nowT = mgDpValidYmd(tgt), nowO = mgDpValidYmd(oth);
-    if (nowT && nowO) {
-        mgDpClose();
+    var sIn = document.getElementById(info.start);
+    var eIn = document.getElementById(info.end);
+    var oldS = mgDpValidYmd(sIn), oldE = mgDpValidYmd(eIn);
+    if (oldE !== ev) { eIn.value = ev; mgDpFireChange(eIn); }
+    if (oldS !== sv) { sIn.value = sv; mgDpFireChange(sIn); }
+    if (mgDpValidYmd(eIn) !== ev) { eIn.value = ev; mgDpFireChange(eIn); }
+}
+
+// 点某一栏的日期；role 为 '' 表示未配对的单日期选择
+function mgDpPickDate(role, dateStr) {
+    var info = mgDpActivePair();
+    if (!info) {
+        mgDpCommit(dateStr);
         return;
     }
-    mgDpState.input = nowT ? oth : tgt;
-    mgDpState.mode = 'days';
+    var sIn = document.getElementById(info.start);
+    var eIn = document.getElementById(info.end);
+    var sv = mgDpValidYmd(sIn), ev = mgDpValidYmd(eIn);
+    if (role === 'start') {
+        if (ev && dateStr > ev) {
+            mgDpWriteBoth(ev, dateStr); // 开始晚于结束：交换两端
+        } else if (ev) {
+            mgDpWriteBoth(dateStr, ev);
+        } else if (sv !== dateStr) {
+            // 结束为空：只写开始，让默认工期自动带出截稿
+            sIn.value = dateStr;
+            mgDpFireChange(sIn);
+        }
+    } else if (sv && dateStr < sv) {
+        mgDpWriteBoth(dateStr, sv); // 结束早于开始：交换两端
+    } else if (ev !== dateStr) {
+        eIn.value = dateStr;
+        mgDpFireChange(eIn);
+    }
+    // 面板保持打开，方便连续调整（例如工期档 +5 改成 +10）
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-// 选日期：配对输入框走一体化区间面板，未配对仍是单日期选择
-function mgDpPick(dateStr) {
-    var info = mgDpActivePair();
-    if (info) {
-        mgDpSetPaired(info.role, dateStr);
-        return;
-    }
-    mgDpCommit(dateStr);
+// 今日：未配对使用
+function mgDpToday() {
+    mgDpCommit(toYmd(new Date()));
 }
 
-// 今日：写入当天
-function mgDpToday() {
-    var info = mgDpActivePair();
-    if (info) {
-        mgDpSetPaired(info.role, toYmd(new Date()));
+// 清空：未配对使用
+function mgDpClear() {
+    mgDpCommit('');
+}
+
+function mgDpTodayRole(role) {
+    if (role === 'start' || role === 'end') {
+        mgDpPickDate(role, toYmd(new Date()));
         return;
     }
     mgDpCommit(toYmd(new Date()));
 }
 
-// 清空：配对时只清当前焦点那端，未配对时清本框
-function mgDpClear() {
-    var info = mgDpActivePair();
-    if (info) {
-        mgDpSetPaired(info.role, '');
-        return;
-    }
-    mgDpCommit('');
-}
-
-// 重置两端：一次清掉配对的开始与结束日期，焦点回到开始
-function mgDpResetPair() {
+// 清空单端：只清这一端，不动另一端
+function mgDpClearRole(role) {
     var info = mgDpActivePair();
     if (!info) { mgDpCommit(''); return; }
-    var startIn = document.getElementById(info.start);
-    var endIn = document.getElementById(info.end);
-    [startIn, endIn].forEach(function (el) {
-        if (!el || !mgDpValidYmd(el)) return;
+    var el = document.getElementById(role === 'start' ? info.start : info.end);
+    if (el && mgDpValidYmd(el)) {
         el.value = '';
         mgDpFireChange(el);
-    });
-    mgDpState.input = startIn;
-    mgDpState.mode = 'days';
+    }
     mgRenderDatePicker();
     mgDpPosition();
 }
 
-// 切换焦点：点顶部「开始 / 结束」把编辑目标切到那一端
-function mgDpFocusEnd(role) {
+// 工期档：结束 = 开始 + N 天（开始为空时以今天为基准）。只写结束，可反复点覆盖
+function mgDpOffsetRole(n) {
+    var info = mgDpActivePair();
+    if (!info) { mgDpCommit(mgDpAddDays(toYmd(new Date()), n)); return; }
+    var sv = mgDpValidYmd(document.getElementById(info.start));
+    var target = mgDpAddDays(sv || toYmd(new Date()), n);
+    var eIn = document.getElementById(info.end);
+    if (mgDpValidYmd(eIn) !== target) {
+        eIn.value = target;
+        mgDpFireChange(eIn);
+    }
+    mgRenderDatePicker();
+    mgDpPosition();
+}
+
+// 月初/月末：作用于该栏当前显示的月份
+function mgDpMonthEdgeRole(role, isFirst) {
+    var col = mgDpColState(role);
+    mgDpPickDate(role, isFirst ? toYmd(new Date(col.y, col.m - 1, 1)) : toYmd(new Date(col.y, col.m, 0)));
+}
+
+// 重置两端：一次清掉开始与结束，两栏月份回到今天
+function mgDpResetPair() {
     var info = mgDpActivePair();
     if (!info) return;
-    var el = document.getElementById(role === 'start' ? info.start : info.end);
-    if (!el) return;
-    mgDpState.input = el;
-    var v = mgDpValidYmd(el);
-    if (v) {
-        // 该端已有值：跳到它所在月份，方便查看与调整
-        mgDpState.year = parseInt(v.slice(0, 4), 10);
-        mgDpState.month = parseInt(v.slice(5, 7), 10);
-    }
-    mgDpState.mode = 'days';
+    var sIn = document.getElementById(info.start);
+    var eIn = document.getElementById(info.end);
+    if (mgDpValidYmd(eIn)) { eIn.value = ''; mgDpFireChange(eIn); }
+    if (mgDpValidYmd(sIn)) { sIn.value = ''; mgDpFireChange(sIn); }
+    var today = toYmd(new Date());
+    var y = parseInt(today.slice(0, 4), 10), m = parseInt(today.slice(5, 7), 10);
+    mgDpState.cols = {
+        start: { y: y, m: m, mode: 'days' },
+        end: { y: y, m: m, mode: 'days' }
+    };
     mgRenderDatePicker();
     mgDpPosition();
-}
-
-// 工期档：结束端参照开始日期 +N 天；开始端或开始为空时参照今天
-function mgDpOffset(n) {
-    var info = mgDpActivePair();
-    var ref = toYmd(new Date());
-    if (info && info.role === 'end') {
-        var pv = mgDpValidYmd(document.getElementById(info.start));
-        if (pv) ref = pv;
-    }
-    var target = mgDpAddDays(ref, n);
-    if (info) {
-        mgDpSetPaired(info.role, target);
-        return;
-    }
-    mgDpCommit(target);
-}
-
-// 月初/月末（筛选类）：作用于面板当前显示的月份
-function mgDpMonthEdge(isStart) {
-    var y = mgDpState.year, m = mgDpState.month;
-    var target = isStart ? toYmd(new Date(y, m - 1, 1)) : toYmd(new Date(y, m, 0));
-    var info = mgDpActivePair();
-    if (info) {
-        mgDpSetPaired(info.role, target);
-        return;
-    }
-    mgDpCommit(target);
-}
-
-// 悬停预览：另一端已选时，鼠标划过的日期与另一端之间实时铺区间底色
-function mgDpApplyRange(a, b) {
-    var panel = document.getElementById('mgDatePickerPanel');
-    if (!panel) return;
-    var lo = a < b ? a : b, hi = a < b ? b : a;
-    Array.prototype.forEach.call(panel.querySelectorAll('.mg-dp-cell[data-date]'), function (c) {
-        var d = c.getAttribute('data-date');
-        c.classList.toggle('is-inrange', !!d && d > lo && d < hi);
-    });
-}
-
-function mgDpHoverRange(e) {
-    if (!mgDpPairYmd()) return;
-    var cell = e.target && e.target.closest ? e.target.closest('.mg-dp-cell[data-date]') : null;
-    if (!cell) return;
-    mgDpApplyRange(mgDpPairYmd(), cell.getAttribute('data-date'));
-}
-
-function mgDpHoverReset() {
-    var pv = mgDpPairYmd();
-    if (!pv) return;
-    mgDpApplyRange(pv, mgDpState.input ? String(mgDpState.input.value || '') : '');
 }
 
 function mgDpOutsideClose(e) {
@@ -22400,8 +22402,12 @@ function mgDpOutsideClose(e) {
 function mgDpClose() {
     mgDpState.input = null;
     mgDpState.anchor = null;
+    mgDpState.cols = null;
     var panel = document.getElementById('mgDatePickerPanel');
-    if (panel) panel.classList.add('d-none');
+    if (panel) {
+        panel.classList.add('d-none');
+        panel.classList.remove('is-dual');
+    }
 }
 
 // 同步读取本地缓存（首屏即生效，不阻塞渲染）
@@ -24192,7 +24198,7 @@ function generateFolderName(item, timeType, customTime) {
     // 5. 获取原作信息
     const projectOrigin = item.projectOrigin || '';
     
-    // 6. 计算制品数量和详细信息（合并所有关联订单）
+    // 6. 计算制品数量和详细信息（合并所有关联订单，制品+赠品均计入总数）
     const mergedProducts = {};
     relatedOrders.forEach(function (order) {
         const products = Array.isArray(order.productPrices) ? order.productPrices : [];
@@ -24211,9 +24217,26 @@ function generateFolderName(item, timeType, customTime) {
             }
         });
     });
-    
+    // 赠品归并（同名累加，跨订单合并；详情以「赠：」前缀区分）
+    const mergedGifts = {};
+    relatedOrders.forEach(function (order) {
+        const gifts = Array.isArray(order.giftPrices) ? order.giftPrices : [];
+        gifts.forEach(function (g) {
+            if (!g || !g.product) return;
+            const key = g.product;
+            const qty = g.quantity ? parseInt(g.quantity) : 1;
+            if (mergedGifts[key]) {
+                mergedGifts[key].quantity += qty;
+            } else {
+                mergedGifts[key] = { product: g.product, quantity: qty };
+            }
+        });
+    });
+
     const productList = Object.values(mergedProducts);
-    const productCount = productList.reduce((total, p) => total + (p && p.quantity ? p.quantity : 1), 0);
+    const giftList = Object.values(mergedGifts);
+    const giftCount = giftList.reduce((total, g) => total + (g && g.quantity ? g.quantity : 1), 0);
+    const productCount = productList.reduce((total, p) => total + (p && p.quantity ? p.quantity : 1), 0) + giftCount;
     let productDetails = '';
     if (productList.length > 0) {
         productDetails = productList.map(p => {
@@ -24222,6 +24245,10 @@ function generateFolderName(item, timeType, customTime) {
             const sameModel = p && p.crossOrderSameModel ? '同模' : '';
             return `${productName}${quantity}${sameModel ? sameModel + quantity : ''}`;
         }).join('+');
+    }
+    if (giftList.length > 0) {
+        const giftDetails = giftList.map(g => `赠：${g.product || '赠品'}${g.quantity || 1}`).join('+');
+        productDetails = productDetails ? productDetails + '+' + giftDetails : giftDetails;
     }
     
     // 7. 按照指定格式拼接成文件夹名
