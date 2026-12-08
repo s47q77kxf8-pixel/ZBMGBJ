@@ -822,13 +822,13 @@
         <tr><td><strong>加急前缀</strong></td><td>加急订单在企划名前加 <code>加急-</code></td><td><code>加急-</code></td></tr>
         <tr><td><strong>企划名</strong></td><td>企划信息中的企划名</td><td><code>夏日企划</code></td></tr>
         <tr><td><strong>原作</strong></td><td>企划信息中的原作（IP）</td><td><code>原神</code></td></tr>
-        <tr><td><strong>制品数</strong></td><td>所有制品总数</td><td><code>制品3</code></td></tr>
-        <tr><td><strong>制品详情</strong></td><td>各制品类型+数量，<code>+</code> 连接</td><td><code>（拍立得2+亚克力1）</code></td></tr>
+        <tr><td><strong>制品数</strong></td><td>所有制品+赠品的总件数</td><td><code>制品3</code></td></tr>
+        <tr><td><strong>制品详情</strong></td><td>各制品类型+数量，<code>+</code> 连接；赠品加「赠：」前缀</td><td><code>（拍立得2+亚克力1+赠：贴纸1）</code></td></tr>
     </table></div>
-    <p><strong>追加单合并</strong>：生成原单文件夹名时，会 <strong>合并原单和所有追加单的制品信息</strong>。制品数 = 原单制品数 + 所有追加单制品数；制品详情按顺序拼接所有制品。</p>
+    <p><strong>追加单合并</strong>：生成原单文件夹名时，会 <strong>合并原单和所有追加单的制品与赠品信息</strong>。制品数 = 原单制品/赠品数 + 所有追加单制品/赠品数；制品详情按顺序拼接所有制品与赠品。</p>
     <p><strong>示例</strong>：</p>
     <pre>20260805【米画师 ABC123】夏日企划-原神-制品3（拍立得2+亚克力1）
-20260805【QQ DEF456】加急-约稿-原创-制品1（立牌1）</pre>
+20260805【QQ DEF456】加急-约稿-原创-制品2（立牌1+赠：贴纸1）</pre>
     <p><strong>特殊处理</strong>：自动移除 Windows 不允许的字符（<code>&lt; &gt; " / \ | ? *</code>）；多个空格合并为单个；文件夹名超过 200 字符时截断并加 <code>...</code>。</p>
 
     <h2 id="s28">二十八、平台手续费取整开关</h2>
