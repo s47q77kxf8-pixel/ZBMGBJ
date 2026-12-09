@@ -341,11 +341,16 @@ html.theme-dark .mg-dp-quick.is-reset:hover {
 html.theme-dark .mg-dp-col + .mg-dp-col {
     border-left-color: #3f3f46;
 }
-html.theme-dark .mg-dp-col-label {
+html.theme-dark .mg-dp-hint {
     color: #8b8b93;
 }
-html.theme-dark .mg-dp-dual-foot {
+html.theme-dark .mg-dp-actions {
     border-top-color: #3f3f46;
+}
+html.theme-dark .mg-dp-quick.is-save {
+    color: #fff;
+    background: #3b82f6;
+    border-color: #3b82f6;
 }
 @media (max-width: 640px) {
     html.theme-dark .mg-dp-col + .mg-dp-col {
@@ -7988,39 +7993,33 @@ html.theme-dark .other-fee-amount-input {
     border-left: 1px solid #f1f2f4;
     padding-left: 8px;
 }
-.mg-dp-col-label {
-    font-size: 0.7rem;
-    font-weight: 600;
-    color: #6b7280;
+.mg-dp-hint {
     text-align: center;
-    padding-bottom: 2px;
-}
-.mg-dp-col-foot {
-    display: flex;
-    gap: 4px;
+    font-size: 0.7rem;
+    color: #6b7280;
     margin-top: 6px;
 }
-.mg-dp-col-foot .mg-dp-quick {
-    flex: 1;
-    padding: 4px 0;
-    font-size: 0.7rem;
-}
-.mg-dp-dual-foot {
+.mg-dp-actions {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     margin-top: 6px;
     padding-top: 6px;
     border-top: 1px solid #f1f2f4;
 }
-.mg-dp-dual-foot .mg-dp-span {
-    margin-top: 0;
-    text-align: left;
+.mg-dp-actions .mg-dp-quick {
+    flex: 1 1 auto;
+    padding: 5px 10px;
+    font-size: 0.72rem;
 }
-.mg-dp-dual-foot .mg-dp-quick {
-    flex: 0 0 auto;
-    padding: 4px 10px;
+.mg-dp-quick.is-save {
+    color: #fff;
+    background: var(--primary-color, #3b82f6);
+    border-color: var(--primary-color, #3b82f6);
+}
+.mg-dp-quick.is-save:hover {
+    background: var(--primary-color, #3b82f6);
+    filter: brightness(0.94);
 }
 /* 窄屏（手机）放不下左右并排，改为上下两段 */
 @media (max-width: 640px) {

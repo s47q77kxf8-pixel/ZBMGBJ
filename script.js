@@ -20093,17 +20093,16 @@ function deleteAnonymousFeedback(id) {
 })();
 
 // 更新日志：版本号 + 最近更新内容 + 新版本提示
-const APP_VERSION = '20261209-0026';
+const APP_VERSION = '20261209-0027';
 const APP_CHANGELOG = [
     {
         date: '2026-12-09',
         items: [
-            '【日期】起止日期改为左右两个日历同时显示：左边直接点开始、右边直接点结束，不用来回切换',
-            '【日期】两张卡片显示相邻两个月（左本月、右下月），翻月时保持连续，不再两张都停在同一月',
-            '【日期】选完开始后仍按默认工期自动算出截稿，也可用「+5天 / +10天」一键改成固定工期，可反复覆盖',
-            '【日期】日期面板不再自动关闭：两端填完点面板外关闭即可；只想填一端时同样点外面关闭',
-            '【日期】新增「重置两端」一次清空两端；每栏的「清空」只清自己那一端',
-            '【日期】起止倒挂时自动交换两端，底部显示两端相隔天数'
+            '【日期】起止日期改为左右两张月历同时显示，默认相邻两个月（左本月、右下月），翻月保持连续',
+            '【日期】点选按日期关系自动判断：还没有开始就作为开始，之后点更晚的日期作为结束，点更早的日期改开始',
+            '【日期】修复同一个月内选不到结束日期的问题（如 12.6 之后可直接点 12.10 作为截稿）',
+            '【日期】底部新增「保存」确认收起面板；「清空开始 / 清空结束」分别只清一端，「重置」清两端',
+            '【日期】选完开始仍按默认工期自动算出截稿，可用「+5天 / +10天」一键改成固定工期，可反复覆盖'
         ]
     },
     {
@@ -22198,20 +22197,11 @@ function mgDpMonthsHtml(role, col, selected) {
 }
 
 // 单栏快捷行：结束端带工期档（+5/+10 天，参照开始日期），筛选类带月初/月末
-function mgDpFootHtml(role, kind) {
-    var btns;
-    if (role === 'end') {
-        btns = kind === 'range'
-            ? [['清空', 'mgDpClearRole(\'end\')'], ['今日', 'mgDpTodayRole(\'end\')'], ['月初', 'mgDpMonthEdgeRole(\'end\',true)'], ['月末', 'mgDpMonthEdgeRole(\'end\',false)']]
-            : [['清空', 'mgDpClearRole(\'end\')'], ['今日', 'mgDpTodayRole(\'end\')'], ['+5天', 'mgDpOffsetRole(5)'], ['+10天', 'mgDpOffsetRole(10)']];
-    } else if (role === 'start') {
-        btns = kind === 'range'
-            ? [['清空', 'mgDpClearRole(\'start\')'], ['今日', 'mgDpTodayRole(\'start\')'], ['月初', 'mgDpMonthEdgeRole(\'start\',true)'], ['月末', 'mgDpMonthEdgeRole(\'start\',false)']]
-            : [['清空', 'mgDpClearRole(\'start\')'], ['今日', 'mgDpTodayRole(\'start\')']];
-    } else {
-        btns = [['清空', 'mgDpClear()'], ['今日', 'mgDpToday()']];
-    }
-    return '<div class="mg-dp-col-foot">'
+// 未配对单栏的快捷行；配对面板的按钮统一放在底部
+function mgDpFootHtml(role) {
+    if (role === 'start' || role === 'end') return '';
+    var btns = [['清空', 'mgDpClear()'], ['今日', 'mgDpToday()']];
+    return '<div class="mg-dp-foot">'
         + btns.map(function (b) {
             return '<button type="button" class="mg-dp-quick" onclick="' + b[1] + '">' + b[0] + '</button>';
         }).join('')
@@ -22228,23 +22218,32 @@ function mgRenderDatePicker() {
     var panel = mgEnsureDpPanel();
     var info = mgDpActivePair();
     if (info) {
-        // 起止配对：左右两个日历同时显示，左边点开始、右边点结束
+        // 起止配对：左右两张月历显示相邻两个月，点日期按与已选值的关系落到开始或结束
         panel.classList.add('is-dual');
         var sv = mgDpValidYmd(document.getElementById(info.start));
         var ev = mgDpValidYmd(document.getElementById(info.end));
         var lo = '', hi = '';
         if (sv && ev) { lo = sv < ev ? sv : ev; hi = sv < ev ? ev : sv; }
         var cols = mgDpCols();
-        var html = '<div class="mg-dp-dual">'
-            + '<div class="mg-dp-col">' + mgDpColHtml('start', '开始', cols.start, sv, ev, lo, hi, info.kind) + '</div>'
-            + '<div class="mg-dp-col">' + mgDpColHtml('end', '结束', cols.end, ev, sv, lo, hi, info.kind) + '</div>'
+        var hint = !sv
+            ? '点任意日期作为开始'
+            : (!ev ? ('开始 ' + sv + '，再点一个日期作为结束')
+                : ('两端相差 ' + mgDpDiffDays(sv, ev) + ' 天'));
+        var btns = [['清空开始', "mgDpClearRole('start')"], ['清空结束', "mgDpClearRole('end')"]];
+        if (info.kind !== 'range') {
+            btns.push(['+5天', 'mgDpOffsetRole(5)'], ['+10天', 'mgDpOffsetRole(10)']);
+        }
+        btns.push(['重置', 'mgDpResetPair()', ' is-reset'], ['保存', 'mgDpSave()', ' is-save']);
+        panel.innerHTML = '<div class="mg-dp-dual">'
+            + '<div class="mg-dp-col">' + mgDpColHtml('start', '', cols.start, sv, ev, lo, hi, info.kind) + '</div>'
+            + '<div class="mg-dp-col">' + mgDpColHtml('end', '', cols.end, ev, sv, lo, hi, info.kind) + '</div>'
             + '</div>'
-            + '<div class="mg-dp-dual-foot">'
-            + '<span class="mg-dp-span">' + (sv && ev ? ('两端相差 ' + mgDpDiffDays(sv, ev) + ' 天') : '分别点左右日历选择开始与结束')
-            + '</span>'
-            + '<button type="button" class="mg-dp-quick is-reset" onclick="mgDpResetPair()">重置两端</button>'
+            + '<div class="mg-dp-hint">' + hint + '</div>'
+            + '<div class="mg-dp-actions">'
+            + btns.map(function (b) {
+                return '<button type="button" class="mg-dp-quick' + (b[2] || '') + '" onclick="' + b[1] + '">' + b[0] + '</button>';
+            }).join('')
             + '</div>';
-        panel.innerHTML = html;
         return;
     }
     panel.classList.remove('is-dual');
@@ -22320,36 +22319,42 @@ function mgDpWriteBoth(sv, ev) {
     var sIn = document.getElementById(info.start);
     var eIn = document.getElementById(info.end);
     var oldS = mgDpValidYmd(sIn), oldE = mgDpValidYmd(eIn);
-    if (oldE !== ev) { eIn.value = ev; mgDpFireChange(eIn); }
-    if (oldS !== sv) { sIn.value = sv; mgDpFireChange(sIn); }
-    if (mgDpValidYmd(eIn) !== ev) { eIn.value = ev; mgDpFireChange(eIn); }
+    if (ev) {
+        if (oldE !== ev) { eIn.value = ev; mgDpFireChange(eIn); }
+        if (oldS !== sv) { sIn.value = sv; mgDpFireChange(sIn); }
+        // 写开始可能触发默认工期自动算结束，这里以显式结束值为准纠正回来
+        if (mgDpValidYmd(eIn) !== ev) { eIn.value = ev; mgDpFireChange(eIn); }
+    } else {
+        if (oldE) { eIn.value = ''; mgDpFireChange(eIn); }
+        if (oldS !== sv) { sIn.value = sv; mgDpFireChange(sIn); }
+    }
 }
 
 // 点某一栏的日期；role 为 '' 表示未配对的单日期选择
+// 点日期：按与已有起止的关系决定落到开始还是结束，同一个月内也能直接点第二个日期作为结束。
+// role 为空串表示未配对的单日期选择；日期落点只看值与已选值的关系，与点在哪一栏无关
+// 点日期：按与已有起止的关系决定落到开始还是结束，同一个月内也能直接点第二个日期作为结束。
+// role 为空串表示未配对的单日期选择；日期落点只看值与已选值的关系，与点在哪一栏无关
 function mgDpPickDate(role, dateStr) {
     var info = mgDpActivePair();
     if (!info) {
         mgDpCommit(dateStr);
         return;
     }
-    var sIn = document.getElementById(info.start);
-    var eIn = document.getElementById(info.end);
-    var sv = mgDpValidYmd(sIn), ev = mgDpValidYmd(eIn);
-    if (role === 'start') {
-        if (ev && dateStr > ev) {
-            mgDpWriteBoth(ev, dateStr); // 开始晚于结束：交换两端
-        } else if (ev) {
-            mgDpWriteBoth(dateStr, ev);
-        } else if (sv !== dateStr) {
-            // 结束为空：只写开始，让默认工期自动带出截稿
-            sIn.value = dateStr;
-            mgDpFireChange(sIn);
-        }
-    } else if (sv && dateStr < sv) {
-        mgDpWriteBoth(dateStr, sv); // 结束早于开始：交换两端
-    } else if (ev !== dateStr) {
-        eIn.value = dateStr;
-        mgDpFireChange(eIn);
+    var sv = mgDpValidYmd(document.getElementById(info.start));
+    var ev = mgDpValidYmd(document.getElementById(info.end));
+    if (!sv) {
+        // 还没有开始：先点的日期作为开始
+        if (ev && dateStr > ev) mgDpWriteBoth(ev, dateStr);
+        else mgDpWriteBoth(dateStr, ev);
+    } else if (!ev) {
+        // 有开始无结束：不早于开始就作为结束，早于开始则改开始（结束交给默认工期）
+        if (dateStr >= sv) mgDpWriteBoth(sv, dateStr);
+        else mgDpWriteBoth(dateStr, '');
+    } else if (dateStr < sv) {
+        mgDpWriteBoth(dateStr, ev);
+    } else {
+        mgDpWriteBoth(sv, dateStr);
     }
     // 面板保持打开，方便连续调整（例如工期档 +5 改成 +10）
     mgRenderDatePicker();
@@ -22388,24 +22393,26 @@ function mgDpClearRole(role) {
 }
 
 // 工期档：结束 = 开始 + N 天（开始为空时以今天为基准）。只写结束，可反复点覆盖
+// 工期档：结束 = 开始 + N 天（开始为空时以今天作为开始），可反复点覆盖
 function mgDpOffsetRole(n) {
     var info = mgDpActivePair();
     if (!info) { mgDpCommit(mgDpAddDays(toYmd(new Date()), n)); return; }
-    var sv = mgDpValidYmd(document.getElementById(info.start));
-    var target = mgDpAddDays(sv || toYmd(new Date()), n);
-    var eIn = document.getElementById(info.end);
-    if (mgDpValidYmd(eIn) !== target) {
-        eIn.value = target;
-        mgDpFireChange(eIn);
-    }
+    var base = mgDpValidYmd(document.getElementById(info.start)) || toYmd(new Date());
+    mgDpWriteBoth(base, mgDpAddDays(base, n));
     mgRenderDatePicker();
     mgDpPosition();
 }
 
 // 月初/月末：作用于该栏当前显示的月份
+// 月初/月末：作用于该栏当前显示的月份
 function mgDpMonthEdgeRole(role, isFirst) {
     var col = mgDpColState(role);
     mgDpPickDate(role, isFirst ? toYmd(new Date(col.y, col.m - 1, 1)) : toYmd(new Date(col.y, col.m, 0)));
+}
+
+// 保存：日期本来就是即时写入，这里确认并收起面板
+function mgDpSave() {
+    mgDpClose();
 }
 
 // 重置两端：一次清掉开始与结束，两栏月份回到今天
