@@ -13112,6 +13112,10 @@ function renderGift(gift) {
                     <button type="button" class="process-layers-stepper-btn" aria-label="加一" onclick="adjustGiftQuantity(${gift.id}, 1)">+</button>
                 </div>
             </div>
+            <div class="form-group">
+                <label for="giftSize-${gift.id}">尺寸</label>
+                <input type="text" id="giftSize-${gift.id}" value="${(gift.size || '').replace(/"/g, '&quot;')}" placeholder="例：6.5*10cm" onchange="updateGift(${gift.id}, 'size', this.value.trim())">
+            </div>
         </div>
         <div class="form-row gift-same-model-row" data-gift-id="${gift.id}" style="${defaultSettings.showSameModelOnCalculation === false ? 'display:none;' : ''}">
             <div class="form-group">
@@ -13252,6 +13256,10 @@ function renderProduct(product) {
                     <input type="number" id="productQuantity-${product.id}" class="process-layers-stepper-input" value="${product.quantity}" min="1" onchange="var v = Math.max(1, parseInt(this.value) || 1); this.value = v; updateProduct(${product.id}, 'quantity', v)">
                     <button type="button" class="process-layers-stepper-btn" aria-label="加一" onclick="adjustProductQuantity(${product.id}, 1)">+</button>
                 </div>
+            </div>
+            <div class="form-group">
+                <label for="productSize-${product.id}">尺寸</label>
+                <input type="text" id="productSize-${product.id}" value="${(product.size || '').replace(/"/g, '&quot;')}" placeholder="例：6.5*10cm" onchange="updateProduct(${product.id}, 'size', this.value.trim())">
             </div>
         </div>
         <div class="form-row product-same-model-row" data-product-id="${product.id}" style="${defaultSettings.showSameModelOnCalculation === false ? 'display:none;' : ''}">
@@ -13710,6 +13718,7 @@ function convertProductToGift(productId, targetModuleId) {
         id: giftIdCounter,
         type: product.type,
         sides: product.sides || 'single',
+        size: product.size || '',
         quantity: product.quantity || 1,
         sameModel: product.sameModel !== undefined ? product.sameModel : true,
         crossOrderSameModel: product.crossOrderSameModel || false,
@@ -13760,6 +13769,7 @@ function convertGiftToProduct(giftId, targetModuleId) {
         id: productIdCounter,
         type: gift.type,
         sides: gift.sides || 'single',
+        size: gift.size || '',
         quantity: gift.quantity || 1,
         sameModel: gift.sameModel !== undefined ? gift.sameModel : true,
         crossOrderSameModel: gift.crossOrderSameModel || false,
@@ -14329,6 +14339,8 @@ function calculatePrice(saveAsNew, skipReceipt, openSaveChoiceModal, onlyRefresh
             // 添加单双面价相关信息
             sides: product.sides,
             productId: productTypeId,
+            // 客户需求尺寸（自助填表载入/手工录入，不参与计价，随订单落库）
+            size: product.size || '',
             // 保留兼容旧代码的字段
             selectedProcesses: [],
             totalProcessLayers: 0
@@ -14562,6 +14574,8 @@ function calculatePrice(saveAsNew, skipReceipt, openSaveChoiceModal, onlyRefresh
             // 添加单双面价相关信息
             sides: gift.sides,
             productId: giftTypeId,
+            // 尺寸随赠品保留（制品转赠品场景）
+            size: gift.size || '',
             // 跨订单同模信息
             crossOrderSameModel: !!gift.crossOrderSameModel,
             crossOrderSameModelCount: crossOrderSameModelCount,
@@ -20093,7 +20107,7 @@ function deleteAnonymousFeedback(id) {
 })();
 
 // 更新日志：版本号 + 最近更新内容 + 新版本提示
-const APP_VERSION = '20261209-0027';
+const APP_VERSION = '20261210-0028';
 const APP_CHANGELOG = [
     {
         date: '2026-12-09',
@@ -20102,6 +20116,7 @@ const APP_CHANGELOG = [
             '【日期】点选按日期关系自动判断：还没有开始就作为开始，之后点更晚的日期作为结束，点更早的日期改开始',
             '【日期】修复同一个月内选不到结束日期的问题（如 12.6 之后可直接点 12.10 作为截稿）',
             '【日期】底部新增「保存」确认收起面板；「清空开始 / 清空结束」分别只清一端，「重置」清两端',
+            '【日期】两端日期在同一月时，右侧卡片自动顺延到下一个月，两张卡片始终显示相邻月份',
             '【日期】选完开始仍按默认工期自动算出截稿，可用「+5天 / +10天」一键改成固定工期，可反复覆盖'
         ]
     },
@@ -22088,6 +22103,8 @@ function mgOpenDatePicker(input, anchor) {
         if (sv && ev) {
             sIdx = mgDpMonthIdx(parseInt(sv.slice(0, 4), 10), parseInt(sv.slice(5, 7), 10));
             eIdx = mgDpMonthIdx(parseInt(ev.slice(0, 4), 10), parseInt(ev.slice(5, 7), 10));
+            // 两端落在同一月时右栏顺延一个月，保证两张卡片始终是上下两个月
+            if (eIdx <= sIdx) eIdx = sIdx + 1;
         } else if (sv) {
             sIdx = mgDpMonthIdx(parseInt(sv.slice(0, 4), 10), parseInt(sv.slice(5, 7), 10));
             eIdx = sIdx + 1;
@@ -23095,11 +23112,11 @@ async function mgLoadIncomingProjectToCalculator(projectId) {
     window.isIncomingNegotiationMode = true;
 
     const snap = proj.client_input_snapshot || {};
-    const clientName = snap.clientName || '';
-    const contact = snap.contact || '';
-    const deadline = snap.deadline || '';
-    const remark = snap.remark || '';
+    const base = (snap.base && typeof snap.base === 'object') ? snap.base : snap;
     const items = Array.isArray(snap.items) ? snap.items : [];
+    const contactType = String(base.contactType || '').trim();
+    const contact = String(base.contact || '').trim();
+    const deadline = String(base.deadline || '').trim();
 
     // 切换到排单页并打开计算抽屉
     if (typeof showPage === 'function') showPage('quote');
@@ -23126,53 +23143,213 @@ async function mgLoadIncomingProjectToCalculator(projectId) {
     setSchedulePlaceholderEnabled(false);
     setExpectedProductCountValue(1, false);
 
-    // 恢复单主信息（沿用 editHistoryItem 的字段）
+    // ===== 全量载入：客户填什么，计算页就有什么 =====
+    var loadedParts = [];
+
+    // 单主信息：称呼→单主ID（触发历史匹配）；联系方式类型→接单平台（联动手续费）
     var clientIdEl = document.getElementById('clientId');
-    if (clientIdEl) clientIdEl.value = clientName;
+    if (clientIdEl && base.clientName) { clientIdEl.value = String(base.clientName); loadedParts.push('单主'); }
     var orderPlatformInput = document.getElementById('orderPlatform');
-    if (orderPlatformInput) orderPlatformInput.value = contact;
+    if (orderPlatformInput && contactType) {
+        orderPlatformInput.value = contactType;
+        if (typeof syncOrderPlatformToPlatform === 'function') syncOrderPlatformToPlatform();
+        if (typeof toggleOrderPlatformClear === 'function') toggleOrderPlatformClear();
+    }
 
     var deadlineEl = document.getElementById('deadline');
-    if (deadlineEl) deadlineEl.value = deadline || '';
+    if (deadlineEl && deadline) { deadlineEl.value = deadline; loadedParts.push('截稿'); }
 
-    // 企划备注：拼接尺寸信息（方案 A）
-    var sizes = items
-        .filter(function (it) { return it && it.size; })
-        .map(function (it) {
-            var n = it.typeName || '制品';
-            return n + '：' + it.size;
-        })
-        .join('；');
-    var mergedRemark = '';
-    if (remark) mergedRemark += String(remark);
-    if (sizes) mergedRemark += (mergedRemark ? '\n' : '') + '【尺寸】' + sizes;
+    // 企划字段：企划名/原作/角色 一一对应落位
+    var projectNameVal = String(base.projectName || base.projectThemeName || '').trim();
+    if (projectNameVal) {
+        var pnEl = document.getElementById('projectName');
+        if (pnEl) pnEl.value = projectNameVal;
+        loadedParts.push('企划名');
+    }
+    var originalWorkVal = String(base.originalWork || '').trim();
+    if (originalWorkVal) {
+        var poEl = document.getElementById('projectOrigin');
+        if (poEl) poEl.value = originalWorkVal;
+        loadedParts.push('原作');
+    }
+    var characterVal = String(base.characterName || '').trim();
+    if (characterVal) {
+        var cnEl = document.getElementById('characterName');
+        if (cnEl) cnEl.value = characterVal;
+        loadedParts.push('角色');
+    }
+
+    // 自定义企划字段：表单 key 约定 'custom:<字段名>' → 落对应自定义字段输入框
+    var customFieldCount = 0;
+    Object.keys(base).forEach(function (k) {
+        if (k.indexOf('custom:') !== 0) return;
+        var fieldName = k.slice(7);
+        var val = String(base[k] == null ? '' : base[k]).trim();
+        if (!fieldName || !val) return;
+        if (typeof onProjectFieldInput === 'function') onProjectFieldInput(fieldName, val);
+        var cfEl = document.getElementById('customField_' + encodeURIComponent(fieldName));
+        if (cfEl) cfEl.value = val;
+        customFieldCount++;
+    });
+    if (customFieldCount) loadedParts.push('自定义字段 ' + customFieldCount + ' 项');
+
+    // 用途 / 加急：客户自选，载入自动应用（复核可改）
+    // 模块化后用途/加急是组级系数下拉（data-module-exp="模组id:up:usage/urgent"），
+    // 由抽屉打开时异步渲染，延后一帧等 DOM 就绪再设值并写回模块内存状态
+    var usageKey = String(base.commissionUse || '').trim();
+    var urgentKey = String(base.urgentLevel || '').trim();
+
+    // 企划备注：联系方式/生日/英文名/添加文字/其他要求 分节，客户补充备注原文置后
+    var remarkLines = [];
+    if (contact) remarkLines.push('【联系方式】' + (contactType ? contactType + ' ' : '') + contact);
+    if (base.birthday) remarkLines.push('【生日】' + String(base.birthday).trim());
+    if (base.englishName) remarkLines.push('【英文名】' + String(base.englishName).trim());
+    var textToAdd = String(base.textToAdd || '').trim();
+    if (textToAdd) {
+        remarkLines.push('【想添加的文字】');
+        textToAdd.split('\n').forEach(function (t) {
+            var s = t.trim();
+            if (s) remarkLines.push('  - ' + s);
+        });
+    }
+    var otherReq = String(base.otherRequirements || '').trim();
+    if (otherReq) remarkLines.push('【其他要求】' + otherReq);
+    var remarkVal = String(base.remark || '').trim();
+    if (remarkVal) remarkLines.push(remarkVal);
+    var mergedRemark = remarkLines.join('\n');
     if (defaultSettings) defaultSettings.orderRemark = mergedRemark;
     var orderRemarkTextEl = document.getElementById('orderRemarkText');
     if (orderRemarkTextEl) orderRemarkTextEl.value = mergedRemark;
     if (typeof updateOrderRemarkPreview === 'function') updateOrderRemarkPreview();
 
-    // 恢复制品（仅 typeId + quantity，其他项由用户复核补齐）
+    // ===== 恢复制品（全量：类型/数量/尺寸/单双面/配置项/节点/工艺） =====
+    var skippedItems = 0;
+    var loadedItemCount = 0;
     items.forEach(function (it) {
         if (!it || !it.typeId) return;
+        var setting = productSettings.find(function (s) { return String(s.id) === String(it.typeId); });
+        if (!setting) { skippedItems++; return; }
         productIdCounter++;
-        const product = {
+        loadedItemCount++;
+        var product = {
             id: productIdCounter,
             type: String(it.typeId),
             sides: 'single',
-            quantity: it.quantity || 1,
+            size: String(it.size || '').trim(),
+            quantity: Math.max(1, parseInt(it.quantity, 10) || 1),
             sameModel: true,
             extraFeeIds: [],
             processes: {},
             processFeeMode: 'perQty'
         };
+        // 单双面价：还原客户选择
+        if (setting.priceType === 'double') {
+            product.sides = (it.doubleSide === 'double') ? 'double' : 'single';
+        }
+        // 基础+递增价：配置项数量按索引还原（客户表单 cfg_<idx> → config_<pid>_<idx>）
+        if (setting.priceType === 'config' && it.additionalConfigs && typeof it.additionalConfigs === 'object') {
+            product.additionalConfigs = {};
+            (setting.additionalConfigs || []).forEach(function (cfg, idx) {
+                var n = parseInt(it.additionalConfigs['cfg_' + idx], 10) || 0;
+                if (n > 0) product.additionalConfigs['config_' + product.id + '_' + idx] = n;
+            });
+        }
+        // 按节点收费：勾选的节点保留设置比例，未勾选置 0
+        if (setting.priceType === 'nodes' && Array.isArray(setting.nodes) && setting.nodes.length) {
+            var selNodes = Array.isArray(it.selectedNodes) ? it.selectedNodes : [];
+            product.nodePercents = setting.nodes.map(function (n, idx) {
+                return selNodes.indexOf(idx) !== -1 ? (Number(n.percent) || 0) : 0;
+            });
+        }
+        // 工艺：{name, layers} → 以工艺设置 id 为 key（与订单编辑恢复结构一致）
+        (Array.isArray(it.processes) ? it.processes : []).forEach(function (p) {
+            if (!p || !p.name) return;
+            var ps = processSettings.find(function (x) { return x && x.name === p.name; });
+            if (!ps) return;
+            var pidStr = String(ps.id);
+            product.processes[pidStr] = { id: pidStr, layers: Math.max(1, parseInt(p.layers, 10) || 1), price: ps.price || 10 };
+        });
         products.push(product);
         renderProduct(product);
-        // 让下拉与工艺选项刷新
         updateProductForm(product.id);
         updateProcessOptions(product.id, false);
     });
+    if (loadedItemCount) {
+        loadedParts.push('制品 ' + loadedItemCount + ' 项' + (skippedItems ? '（另有 ' + skippedItems + ' 项制品类型已不存在，跳过）' : ''));
+    }
 
-    if (typeof showGlobalToast === 'function') showGlobalToast('已载入待接企划到计算页');
+    // 是否需要背景：勾选名称含「背景」的每制品新增费用（与智能提取同规则）
+    if (items.some(function (it) { return it && it.background === 'yes'; })) {
+        var bgFee = (defaultSettings.perItemExtraFees || []).find(function (f) { return f && f.name && f.name.indexOf('背景') !== -1; });
+        if (bgFee) {
+            if (selectedPerItemExtraFeeIds.indexOf(bgFee.id) === -1) selectedPerItemExtraFeeIds.push(bgFee.id);
+            renderCalculatorPerItemExtraSelects();
+            loadedParts.push('背景费');
+        }
+    }
+
+    // 是否需要抠图：自动添加名称含「抠图」的其他费用（与智能提取同规则）
+    if (/需要|是/.test(String(base.needCutout || ''))) {
+        var cutoutFeeKey = null;
+        var cutoutFee = null;
+        for (var feeKey in defaultSettings.otherFees) {
+            var fee = defaultSettings.otherFees[feeKey];
+            if (fee && fee.name && fee.name.indexOf('抠图') !== -1) { cutoutFee = fee; cutoutFeeKey = feeKey; break; }
+        }
+        var cutoutAmount = cutoutFee ? (Number(cutoutFee.amount) || Number(cutoutFee.value) || 0) : 0;
+        if (cutoutFee && cutoutAmount > 0 && typeof dynamicOtherFees !== 'undefined') {
+            dynamicOtherFees.push({
+                id: Date.now(),
+                type: 'other_' + cutoutFeeKey,
+                name: cutoutFee.name,
+                amount: cutoutAmount,
+                quantity: 1,
+                unitPrice: cutoutAmount
+            });
+            if (typeof renderDynamicOtherFees === 'function') renderDynamicOtherFees();
+            loadedParts.push('抠图费');
+        }
+    }
+
+    // 重新计价并刷新（载入的工艺/配置项需经计价链路落数字）；用途/加急等抽屉渲染后再应用
+    if (usageKey || urgentKey) {
+        requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+                // 设值前校验选项存在，避免落成无效选中
+                var sels = document.querySelectorAll('[data-module-exp]');
+                Array.prototype.forEach.call(sels, function (sel) {
+                    var attr = sel.getAttribute('data-module-exp') || '';
+                    var parts = attr.split(':');
+                    if (parts[1] !== 'up') return;
+                    var eid = parts.slice(2).join(':');
+                    var key = (eid === 'usage') ? usageKey : (eid === 'urgent') ? urgentKey : '';
+                    if (!key) return;
+                    var has = Array.prototype.some.call(sel.options, function (o) { return o.value === key; });
+                    if (has) sel.value = key;
+                });
+                // 写回模块内存状态（模块级权威计价读 upSelections）
+                modulesOfType('product').forEach(function (m) { if (typeof syncModuleExpansionFromDom === 'function') syncModuleExpansionFromDom(m.id); });
+                modulesOfType('gift').forEach(function (m) { if (typeof syncModuleExpansionFromDom === 'function') syncModuleExpansionFromDom(m.id); });
+                if (usageKey) loadedParts.push('用途');
+                if (urgentKey) loadedParts.push('加急');
+                if (typeof calculatePrice === 'function') calculatePrice(undefined, undefined, undefined, true);
+                if (typeof showGlobalToast === 'function') {
+                    showGlobalToast(loadedParts.length
+                        ? '已自动填充：' + loadedParts.join('、') + '，请复核'
+                        : '已载入待接企划到计算页');
+                }
+            });
+        });
+    } else {
+        if (typeof calculatePrice === 'function') {
+            calculatePrice(undefined, undefined, undefined, true);
+        }
+        if (typeof showGlobalToast === 'function') {
+            showGlobalToast(loadedParts.length
+                ? '已自动填充：' + loadedParts.join('、') + '，请复核'
+                : '已载入待接企划到计算页');
+        }
+    }
 }
 
 function handleIncomingProjectCardClick(projectId, event) {
@@ -27698,6 +27875,7 @@ function editHistoryItem(id) {
                     id: productIdCounter,
                     type: productSetting.id.toString(),
                     sides: productPrice.sides || 'single',
+                    size: productPrice.size || '',
                     quantity: productPrice.quantity || 1,
                     sameModel: productPrice.sameModelCount > 0,
                     crossOrderSameModel: !!productPrice.crossOrderSameModel, // 恢复跨订单同模状态
@@ -27771,6 +27949,7 @@ function editHistoryItem(id) {
                     id: giftIdCounter,
                     type: giftSetting.id.toString(),
                     sides: giftPrice.sides || 'single',
+                    size: giftPrice.size || '',
                     quantity: giftPrice.quantity || 1,
                     sameModel: giftPrice.sameModelCount > 0,
                     extraFeeIds: Array.isArray(giftPrice.extraFees) ? giftPrice.extraFees.map(function (x) { return x.id; }) : [],
