@@ -44682,6 +44682,13 @@ function caseAbsorbCaseInto(base, other) {
         if (base.groups.length) base.groups[0].images.push(im);
         groupedIds[im] = 1;
     });
+    // 保持数据不变式：images 平铺列表必须包含所有分组引用的图片
+    //（否则删除被并入案例时，caseLibDeleteCore 的引用计数会把这些图误判为无引用而从 IndexedDB 物理删除）
+    base.groups.forEach(function (g) {
+        (g.images || []).forEach(function (im) {
+            if (base.images.indexOf(im) < 0) base.images.push(im);
+        });
+    });
     // 订单引用并集
     ((Array.isArray(other.orderIds) && other.orderIds.length) ? other.orderIds : [other.orderId]).forEach(function (oid) {
         if (oid != null && oid !== '' && base.orderIds.indexOf(String(oid)) < 0) base.orderIds.push(String(oid));
@@ -45050,6 +45057,8 @@ async function caseLibDeleteCore(id) {
     caseLibrary.forEach(function (o) {
         if (!o || o.id === id) return;
         (o.images || []).forEach(function (i) { refs[i] = 1; });
+        // 分组引用的制品图同样计入存活引用（防止仅存在于 groups 的图被误删）
+        (o.groups || []).forEach(function (g) { ((g && g.images) || []).forEach(function (i) { refs[i] = 1; }); });
         collectWmRefs(o.config);
     });
     // 布局模版引用的底图与水印图不清理
