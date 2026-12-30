@@ -2816,13 +2816,14 @@
                         </div>
                     </div>
                     <div class="setting-hint text-gray" style="margin-bottom:10px;">
-                        从订单一键生成案例展示图，保存在本机案例库并关联订单；可在案例上叠加水印，随时重新生成。
-                        卡片名称双击可修改；「批量管理」可多选后批量下载/删除。
+                        从订单一键生成案例展示图，保存在本机案例库并关联订单；生成时自动合并该订单的追加单（一组一个案例），可在案例上叠加水印，随时重新生成。
+                        卡片名称双击可修改；「批量管理」可多选后批量下载/合并/删除。
                     </div>
                     <div id="caseLibBatchBar" class="case-lib-batch-bar d-none">
                         <label class="case-lib-checkall"><input type="checkbox" id="caseLibCheckAll" onchange="caseLibToggleAll(this.checked)"> 全选</label>
                         <span id="caseLibBatchCount" class="case-lib-batch-count">已选 0 项</span>
                         <button class="btn secondary btn-compact" id="caseLibBatchDownloadBtn" onclick="caseLibBatchDownload()">批量下载</button>
+                        <button class="btn secondary btn-compact" id="caseLibBatchMergeBtn" onclick="caseLibBatchMerge()" title="把同一订单组（原单+追加单）的多个案例合并为一个">合并案例</button>
                         <button class="btn danger btn-compact" id="caseLibBatchDeleteBtn" onclick="caseLibBatchDelete()">批量删除</button>
                         <button class="btn secondary btn-compact" onclick="toggleCaseLibBatch()">完成</button>
                     </div>

@@ -9441,13 +9441,25 @@ function matchDepositFilter(item, filterValue) {
     return false;
 }
 
-// 订单是否已生成案例展示图（案例库中的案例通过 orderId 关联订单）
+// 订单是否已生成案例展示图（案例按订单组 orderIds/linkKey 关联；组内追加单也算有案例）
 function hasOrderCase(orderId) {
     if (orderId == null || orderId === '') return false;
     var lib;
     try { lib = caseLibrary; } catch (_) { return false; } // 兼容脚本加载顺序（TDZ）
     if (!Array.isArray(lib)) return false;
-    return lib.some(function (c) { return c && String(c.orderId) === String(orderId); });
+    var s = String(orderId);
+    var _grp = null;
+    return lib.some(function (c) {
+        if (!c) return false;
+        if (Array.isArray(c.orderIds) && c.orderIds.some(function (oid) { return String(oid) === s; })) return true;
+        if (String(c.orderId) === s) return true;
+        // 追加单：案例挂在订单组上，按组主单匹配
+        if (c.linkKey != null) {
+            if (!_grp) _grp = (typeof caseResolveOrderGroup === 'function') ? caseResolveOrderGroup(s) : null;
+            if (_grp && String(c.linkKey) === String(_grp.rootId)) return true;
+        }
+        return false;
+    });
 }
 
 function getFilteredHistoryForRecord() {
@@ -23519,6 +23531,7 @@ async function renderScheduleTodoSection() {
             : '';
         const urgentTagHtml = item && item.urgent && item.urgent > 1 ? '<span class="record-tag record-tag-urgent schedule-todo-card-tag">加急单</span>' : '';
         const crossOrderTagHtml = hasCrossOrderSameModel(item) ? '<span class="record-tag record-tag-cross-order schedule-todo-card-tag">追加单</span>' : '';
+        const caseTagHtml = hasOrderCase(item && item.id) ? '<span class="record-tag record-tag-case schedule-todo-card-tag">案例</span>' : '';
         // 追加单关联信息行
         var appendLinkHtml = '';
         if (item && item.parentOrderId) {
@@ -23675,6 +23688,7 @@ async function renderScheduleTodoSection() {
             + '          ' + depositTagHtml
             + '          ' + urgentTagHtml
             + '          ' + crossOrderTagHtml
+            + '          ' + caseTagHtml
             + '        </span>'
             + '        <span class="record-status ' + status.className + ' schedule-todo-card-status">' + status.text + '</span>'
             + '      </span>'
@@ -24746,15 +24760,16 @@ function openScheduleTodoCardModal(recordId) {
     var caseBtn = document.querySelector('#scheduleTodoCardModal .schedule-todo-card-modal-btn[onclick*="gen_case"]');
     if (caseBtn) {
         var hasCase = item && hasOrderCase(item.id);
+        var grpAppendN = item ? caseOrderGroupAppendCount(item) : 0;
         var span = caseBtn.querySelector('span');
         var iconUse = caseBtn.querySelector('svg use');
         if (hasCase) {
-            if (span) span.textContent = '查看案例';
-            caseBtn.title = '查看该订单已生成的案例';
+            if (span) span.textContent = grpAppendN > 0 ? ('查看案例(' + (grpAppendN + 1) + '单)') : '查看案例';
+            caseBtn.title = grpAppendN > 0 ? '查看该订单组（含 ' + grpAppendN + ' 个追加单）已合并生成的案例' : '查看该订单已生成的案例';
             if (iconUse) iconUse.setAttribute('href', '#i-eye');
         } else {
             if (span) span.textContent = '生成案例';
-            caseBtn.title = '生成案例展示图';
+            caseBtn.title = grpAppendN > 0 ? '生成案例展示图（将合并原单与 ' + grpAppendN + ' 个追加单）' : '生成案例展示图';
             if (iconUse) iconUse.setAttribute('href', '#i-image-line-a');
         }
     }
@@ -24833,8 +24848,15 @@ function scheduleTodoCardAction(action) {
     }
     if (action === 'gen_case') {
         closeScheduleTodoCardModal();
-        // 已有案例：直接查看；无案例：新建生成
-        var existingCase = item && caseLibrary && caseLibrary.find(function (c) { return c && String(c.orderId) === String(item.id); });
+        // 已有案例：直接查看；无案例：新建生成（按订单组 linkKey 匹配，一组一案例）
+        var curOrder = history.find(function (h) { return h && h.id === id; });
+        var grp = curOrder ? caseResolveOrderGroup(curOrder.id) : null;
+        var existingCase = caseLibrary && caseLibrary.find(function (c) {
+            if (!c) return false;
+            if (grp && c.linkKey != null && String(c.linkKey) === String(grp.rootId)) return true;
+            if (Array.isArray(c.orderIds) && c.orderIds.some(function (oid) { return String(oid) === String(id); })) return true;
+            return String(c.orderId) === String(id);
+        });
         if (existingCase) {
             openCaseGenerator({ caseId: existingCase.id });
         } else {
@@ -39795,6 +39817,31 @@ function loadCaseLibrary() {
         console.error('加载案例库失败:', e);
         caseLibrary = [];
     }
+    // 旧数据惰性升级（幂等，仅内存）：补 orderIds；linkKey 每次按当前订单数据重算（组主单=原单 id）
+    caseLibrary.forEach(function (c) {
+        if (!c) return;
+        if (!Array.isArray(c.orderIds) || !c.orderIds.length) {
+            c.orderIds = (c.orderId != null && c.orderId !== '') ? [String(c.orderId)] : [];
+        }
+        const hs = (typeof history !== 'undefined') ? (history || []) : [];
+        if (hs.length || !c.linkKey) {
+            const o = hs.find(function (x) { return x && String(x.id) === String(c.orderId); });
+            c.linkKey = (o && o.parentOrderId) ? String(o.parentOrderId) : String(c.orderId || '');
+        }
+        if (!Array.isArray(c.orderRefs)) c.orderRefs = [];
+        // 覆盖度校验：订单组与案例 orderIds 不一致（含旧案例未合并追加单）时置空 linkedSig → 卡片显示「关联单有变更」
+        try {
+            const _g = (hs.length && typeof caseResolveOrderGroup === 'function') ? caseResolveOrderGroup(c.orderId) : null;
+            if (_g) {
+                const have = (Array.isArray(c.orderIds) ? c.orderIds : []).map(String).sort().join(',');
+                const want = _g.ids.map(String).sort().join(',');
+                if (have !== want) { c.orderIds = _g.ids.map(String); c.linkedSig = ''; }
+                else if (!c.linkedSig) c.linkedSig = caseGroupSig(_g.ids);
+            } else if (!c.linkedSig && c.orderIds.length) {
+                c.linkedSig = caseGroupSig(c.orderIds);
+            }
+        } catch (_) {}
+    });
     return caseLibrary;
 }
 function saveCaseLibrary() {
@@ -39806,6 +39853,10 @@ function caseNewState() {
     return {
         id: null,
         orderId: '', orderTitle: '',
+        // 订单组合并（2026-12-24）：一个订单组（原单+追加单）对应一个案例
+        // orderId = 原单 id（组主单，下载命名/标题用）；orderIds = 组内全部订单 id；
+        // linkKey = 组唯一键（原单 id）；orderRefs = 组内订单快照（订单删除后展示回退）
+        orderIds: [], linkKey: '', orderRefs: [], linkedSig: '',
         config: {
             ratio: '1:1', width: 1080, height: 1080,
             bg: { type: 'solid', color: '#f2f2f2', gradFrom: '#fafafa', gradTo: '#e5e5e5', imgId: '', imgHidden: false },
@@ -39960,6 +40011,16 @@ function caseNormalizeState(st) {
     }
     st.orderId = st.orderId || '';
     st.orderTitle = st.orderTitle || '';
+    // 订单组字段兜底（旧数据无 orderIds 时按 orderId 升级；linkKey 解析到订单组主单）
+    if (!Array.isArray(st.orderIds) || !st.orderIds.length) {
+        st.orderIds = (st.orderId != null && st.orderId !== '') ? [String(st.orderId)] : [];
+    }
+    if (!st.linkKey) {
+        const _lg = (typeof history !== 'undefined' ? (history || []) : []).find(function (o) { return o && String(o.id) === String(st.orderId); });
+        st.linkKey = (_lg && _lg.parentOrderId) ? String(_lg.parentOrderId) : String(st.orderId || '');
+    }
+    if (!Array.isArray(st.orderRefs)) st.orderRefs = [];
+    if (typeof st.linkedSig !== 'string') st.linkedSig = '';
     st.exportImgId = st.exportImgId || '';
     st.exportThumbId = st.exportThumbId || '';
     st.exportFormat = st.exportFormat || 'png';
@@ -39968,6 +40029,9 @@ function caseNormalizeState(st) {
 function caseRecordFromState(st) {
     return {
         id: st.id, orderId: st.orderId || '', orderTitle: st.orderTitle || '',
+        orderIds: (st.orderIds || []).map(String), linkKey: st.linkKey || '',
+        orderRefs: Array.isArray(st.orderRefs) ? JSON.parse(JSON.stringify(st.orderRefs)) : [],
+        linkedSig: st.linkedSig || '',
         genSeq: st.genSeq || '',
         config: JSON.parse(JSON.stringify(st.config)),
         fields: JSON.parse(JSON.stringify(st.fields)),
@@ -40088,51 +40152,116 @@ function caseProductsTextFromOrder(order) {
     (order.giftPrices || []).forEach(function (pp) { push(pp, true); });
     return names.join('、');
 }
-// 按订单制品自动分组（相同制品合并为一组，count 累加数量）
-function caseBuildGroupsFromOrder(order) {
-    const groups = [];
-    (order.productPrices || []).forEach(function (pp) {
-        const label = caseProductLabel(pp);
-        if (!label) return;
-        const qty = Math.max(1, parseInt(pp.quantity, 10) || 1);
-        const g = groups.find(function (x) { return x.label === label; });
-        if (g) g.count += qty;
-        else groups.push({ label: label, count: qty, images: [] });
+// 解析订单组（追加单案例合并）：追加单解析到原单；组 = 原单 + 有效追加单（原单已删除时以当前单为主）
+function caseResolveOrderGroup(orderId) {
+    const order = (history || []).find(function (o) { return o && String(o.id) === String(orderId); });
+    if (!order) return null;
+    let root = order;
+    if (order.parentOrderId) {
+        const parent = (history || []).find(function (o) { return o && String(o.id) === String(order.parentOrderId); });
+        if (parent) root = parent;
+    }
+    const ids = [root.id];
+    (root.appendOrderIds || []).forEach(function (aid) {
+        if (String(aid) === String(root.id)) return;
+        if ((history || []).some(function (h) { return h && String(h.id) === String(aid); })) ids.push(aid);
     });
-    return groups;
+    const orders = ids.map(function (id) {
+        return (history || []).find(function (o) { return o && String(o.id) === String(id); });
+    }).filter(Boolean);
+    return { rootId: root.id, ids: ids, orders: orders };
 }
+// 组指纹：组内订单 id（升序）+ 各单制品 label=count，用于检测「关联单有变更」
+function caseGroupSig(ids) {
+    const parts = [];
+    (ids || []).slice().sort(function (a, b) { return String(a) < String(b) ? -1 : 1; }).forEach(function (id) {
+        const o = (history || []).find(function (x) { return x && String(x.id) === String(id); });
+        if (!o) { parts.push(String(id) + ':gone'); return; }
+        const prods = {};
+        (o.productPrices || []).forEach(function (pp) {
+            const label = caseProductLabel(pp);
+            if (!label) return;
+            const qty = Math.max(1, parseInt(pp.quantity, 10) || 1);
+            prods[label] = (prods[label] || 0) + qty;
+        });
+        parts.push(String(id) + ':' + Object.keys(prods).sort().map(function (k) { return k + '=' + prods[k]; }).join(','));
+    });
+    return parts.join('|');
+}
+// 兼容入口：清空关联 / 解析订单组后按组合并带入
 async function applyCaseOrder(orderId) {
+    const st0 = _caseState;
+    if (!st0) return;
+    if (orderId == null || orderId === '') {
+        st0.orderId = ''; st0.orderTitle = '';
+        st0.orderIds = []; st0.linkKey = ''; st0.orderRefs = []; st0.linkedSig = '';
+        // 自定义组（手工新建）保留；订单派生组随解绑清空（重新关联会按订单重建）
+        st0.groups = (st0.groups || []).filter(function (g) { return g && g.custom; });
+        st0._page = 0; renderCaseForm(); return;
+    }
+    const grp = caseResolveOrderGroup(orderId);
+    if (!grp) { showGlobalToast('未找到该订单'); return; }
+    await applyCaseOrders(grp);
+}
+// 订单组合并带入：企划信息取原单，制品/自定义字段跨单并集，同名制品合并为一组（count 累加）
+async function applyCaseOrders(grp) {
     const st = _caseState;
     if (!st) return;
-    if (!orderId) {
-        st.orderId = ''; st.orderTitle = '';
-        // 自定义组（手工新建）保留；订单派生组随解绑清空（重新关联会按订单重建）
-        st.groups = (st.groups || []).filter(function (g) { return g && g.custom; });
-        st._page = 0; renderCaseForm(); return;
-    }
-    const order = (history || []).find(function (o) { return o && String(o.id) === String(orderId); });
-    if (!order) { showGlobalToast('未找到该订单'); return; }
-    st.orderId = order.id;
-    st.orderTitle = String(order.projectName || '').trim();
-    // 自动带入企划信息与制品信息；案例类型保持当前值（左下角文案，用户可自定义，不由订单标题覆盖）
-    st.fields.projectName = String(order.projectName || '').trim();
-    st.fields.ip = String(order.projectOrigin || '').trim();
-    st.fields.character = String(order.characterName || '').trim();
-    st.fields.products = caseProductsTextFromOrder(order);
-    // 订单的自定义企划字段（客户表单收集的），供企划信息标签按字段名取值
+    const ids = (grp && grp.ids) || [];
+    const orders = (grp && grp.orders) || [];
+    if (!ids.length || !orders.length) { showGlobalToast('未找到该订单'); return; }
+    const root = orders[0];   // 组主单（原单）
+    st.orderId = root.id;
+    st.orderTitle = String(root.projectName || '').trim();
+    st.orderIds = ids.map(String);
+    st.linkKey = String(grp.rootId);
+    st.orderRefs = orders.map(function (o) {
+        return { id: String(o.id), title: String(o.projectName || '').trim(), role: String(o.id) === String(root.id) ? 'parent' : 'append', timestamp: o.timestamp || '' };
+    });
+    st.linkedSig = caseGroupSig(ids);
+    // 自动带入企划信息与制品信息（企划信息以原单为准；案例类型保持当前值，用户可自定义）
+    st.fields.projectName = String(root.projectName || '').trim();
+    st.fields.ip = String(root.projectOrigin || '').trim();
+    st.fields.character = String(root.characterName || '').trim();
+    // 制品文案：各单去重并集（追加单新增制品也计入）
+    const prodSeen = {};
+    const prodNames = [];
+    orders.forEach(function (o) {
+        caseProductsTextFromOrder(o).split('、').forEach(function (n) {
+            const k = String(n || '').trim();
+            if (!k || prodSeen[k]) return;
+            prodSeen[k] = 1;
+            prodNames.push(k);
+        });
+    });
+    st.fields.products = prodNames.join('、');
+    // 自定义企划字段：各单合并，键冲突保留原单值
     st.fields.custom = (function () {
         const cpf = {};
-        Object.keys(order.customProjectFields || {}).forEach(function (k) {
-            const v = order.customProjectFields[k];
-            if (v != null && String(v).trim()) cpf[k] = String(v);
+        orders.forEach(function (o) {
+            Object.keys(o.customProjectFields || {}).forEach(function (k) {
+                if (cpf[k] != null) return; // 原单优先
+                const v = o.customProjectFields[k];
+                if (v != null && String(v).trim()) cpf[k] = String(v);
+            });
         });
         return cpf;
     })();
-    // 按订单制品自动分组（相同制品合并）；自定义组（手工新建）原样保留；
+    // 按订单组制品自动分组（同名制品跨单合并、count 累加）；自定义组（手工新建）原样保留；
     // 已上传未归组的图收入第一组（已归入保留组的图不重复收入）
     const prevUploads = (st.images || []).slice();
     const keptCustom = (st.groups || []).filter(function (g) { return g && g.custom; });
-    st.groups = caseBuildGroupsFromOrder(order);
+    st.groups = [];
+    orders.forEach(function (o) {
+        (o.productPrices || []).forEach(function (pp) {
+            const label = caseProductLabel(pp);
+            if (!label) return;
+            const qty = Math.max(1, parseInt(pp.quantity, 10) || 1);
+            const g = st.groups.find(function (x) { return x.label === label; });
+            if (g) g.count += qty;
+            else st.groups.push({ label: label, count: qty, images: [], srcOrderId: String(o.id) });
+        });
+    });
     if (keptCustom.length) st.groups = st.groups.concat(keptCustom);
     if (prevUploads.length && st.groups.length) {
         const grouped = {};
@@ -40140,11 +40269,11 @@ async function applyCaseOrder(orderId) {
         st.groups[0].images = prevUploads.filter(function (id) { return !grouped[id]; });
         st.images = prevUploads.slice();
     }
-    // 读取该订单此前上传过的制品图（取最近一条案例），按制品名对号入组
+    // 读取该订单组此前上传过的制品图（取同 linkKey 最近一条案例），按制品名对号入组
     let adopted = false;
     if (st.images.length === 0) {
         const prev = caseLibrary
-            .filter(function (c) { return c && c.orderId != null && String(c.orderId) === String(orderId) && c.images && c.images.length; })
+            .filter(function (c) { return c && c.linkKey != null && String(c.linkKey) === String(st.linkKey) && c.images && c.images.length; })
             .sort(function (a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); })[0];
         if (prev) {
             adopted = true;
@@ -40176,7 +40305,9 @@ async function applyCaseOrder(orderId) {
     await caseEnsureImagesLoaded(st.images.slice());
     if (_caseState && caseActiveMockup().shadow) await caseEnsureShadows(_caseState.images.slice());
     if (_caseState) renderCasePreview();
-    showGlobalToast(adopted ? '已按制品分组带入此前上传的制品图' : '已按订单制品分组，可分别上传各制品图');
+    const appendN = Math.max(0, orders.length - 1);
+    showGlobalToast((adopted ? '已带入此前上传的制品图' : '已按订单组制品分组')
+        + (appendN > 0 ? ('，已合并 ' + appendN + ' 个追加单的制品') : '，可分别上传各制品图'));
 }
 
 // ---------- 样机模板 ----------
@@ -42703,8 +42834,16 @@ function renderCaseForm() {
         + (selOrder ? '<button type="button" class="case-order-clear" onclick="applyCaseOrder(\'\')" title="取消关联">×</button>' : '')
         + '<div class="case-order-list" id="caseOrderList"></div>'
         + '</div>'
-        + '<div class="case-form-hint">输入关键字筛选订单，点选后自动带入 IP、角色与制品名；点 × 取消关联</div>'
-        + '</div>';
+        + '<div class="case-form-hint">输入关键字筛选订单，点选后自动带入 IP、角色与制品名；点 × 取消关联</div>';
+    // 追加单合并提示：列出当前案例已并入的追加单
+    const _appendRefs = (st.orderRefs || []).filter(function (r) { return r && String(r.role) === 'append'; });
+    if (st.orderId && _appendRefs.length) {
+        html += '<div class="case-form-hint">已合并追加单：' + _appendRefs.map(function (r) {
+            const alive = (history || []).some(function (x) { return x && String(x.id) === String(r.id); });
+            return escapeHtml(String(r.title || r.id || '') + (alive ? '' : '（已删除）'));
+        }).join('、') + '</div>';
+    }
+    html += '</div>';
     // 2 画布比例与尺寸（中间的锁：锁定=按比例等比修改，解锁=自由修改）
     const sizeLocked = cfg.sizeLock !== false;
     html += '<div class="case-form-sec">'
@@ -42938,7 +43077,7 @@ function renderCaseForm() {
                 + '<div class="case-group-head">'
                 + (_caseGroupRename === gi
                     ? '<input type="text" id="caseGroupRenameInput" class="case-field-input" style="max-width:170px;" value="' + escapeHtml(g.label) + '" onkeydown="caseGroupNameKey(event,' + gi + ')" onchange="caseSaveRenameGroup(' + gi + ', this.value)">'
-                    : '<span class="case-group-label">' + escapeHtml(g.label) + (g.count > 1 ? ' <em>×' + g.count + '</em>' : '') + (isCustom ? ' <em>自定义</em>' : '') + '</span>')
+                    : '<span class="case-group-label">' + escapeHtml(g.label) + (g.count > 1 ? ' <em>×' + g.count + '</em>' : '') + (isCustom ? ' <em>自定义</em>' : '') + (g.srcOrderId && String(g.srcOrderId) !== String(st.orderId) ? ' <em>追加单</em>' : '') + '</span>')
                 + '<span class="case-group-ops">'
                 + (_caseMoveFrom && _caseMoveFrom.gi !== gi
                     ? '<button type="button" class="btn secondary btn-compact" onclick="caseMoveImageToGroup(' + gi + ')">移入此组</button>'
@@ -43972,6 +44111,14 @@ async function openCaseGenerator(opts) {
     if (opts.caseId) {
         base = caseLibrary.find(function (c) { return c && c.id === opts.caseId; }) || null;
     }
+    // 订单组合并（2026-12-24）：传入 orderId 时按订单组（原单+追加单）查找已有案例，命中直接还原而非新建
+    if (!base && opts.orderId != null && opts.orderId !== '') {
+        const _grp = caseResolveOrderGroup(opts.orderId);
+        if (_grp) {
+            const _exist = caseLibrary.find(function (c) { return c && c.linkKey != null && String(c.linkKey) === String(_grp.rootId); });
+            if (_exist) base = _exist;
+        }
+    }
     _caseState = caseNormalizeState(base ? JSON.parse(JSON.stringify(base)) : caseNewState());
     // 新建案例：自动套用默认布局模版（未设默认则用系统默认样式）；打开已有案例不受影响
     if (!base) {
@@ -44205,6 +44352,11 @@ async function saveCaseToLibrary() {
             st.createdAt = now;
             st.genSeq = caseNextGenSeq();   // 生成序号（当日顺序），未关联订单时用于下载命名
         }
+        // 新案例保存前校验：同一订单组（linkKey）已有其他案例时提示，避免一组多案例
+        if (!st.id && st.linkKey) {
+            const _dup = caseLibrary.find(function (c) { return c && c.linkKey != null && String(c.linkKey) === String(st.linkKey); });
+            if (_dup && !confirm('该订单组已存在案例「' + caseLibTitle(_dup) + '」，仍要另存为新案例？')) return;
+        }
         const record = caseRecordFromState(st);
         const idx = caseLibrary.findIndex(function (c) { return c && c.id === st.id; });
         if (idx >= 0) caseLibrary[idx] = record; else caseLibrary.unshift(record);
@@ -44220,6 +44372,24 @@ async function saveCaseToLibrary() {
 }
 
 // ---------- 案例库 ----------
+// 案例关联的追加单数量（组内除原单外的订单数）
+function caseCaseAppendCount(c) {
+    if (!c) return 0;
+    const ids = (Array.isArray(c.orderIds) && c.orderIds.length) ? c.orderIds : [(c.orderId)].filter(function (x) { return x != null && x !== ''; });
+    return ids.filter(function (id) { return id != null && id !== '' && String(id) !== String(c.orderId); }).length;
+}
+// 订单组的有效追加单数量（追加单自动解析到原单统计）
+function caseOrderGroupAppendCount(order) {
+    if (!order) return 0;
+    let root = order;
+    if (order.parentOrderId) {
+        const p = (history || []).find(function (h) { return h && String(h.id) === String(order.parentOrderId); });
+        if (p) root = p;
+    }
+    return (root.appendOrderIds || []).filter(function (aid) {
+        return (history || []).find(function (h) { return h && String(h.id) === String(aid); });
+    }).length;
+}
 // 案例库卡片标题：自定义名称（双击改名保存到 c.name）优先，其次关联订单信息，最后案例自带企划信息
 function caseLibTitle(c) {
     if (c && String(c.name || '').trim()) return String(c.name).trim();
@@ -44270,7 +44440,13 @@ function renderCaseLibrary() {
         const linked = c.orderId != null && c.orderId !== '';
         const title = escapeHtml(caseLibTitle(c));
         const d = c.updatedAt || c.createdAt || '';
-        const meta = [linked ? '' : '未关联订单', d ? String(d).slice(0, 10) : ''].filter(Boolean).join(' · ');
+        const appendN = caseCaseAppendCount(c);
+        const stale = linked && Array.isArray(c.orderIds) && c.orderIds.length
+            && (typeof c.linkedSig !== 'string' || c.linkedSig === '' || caseGroupSig(c.orderIds) !== c.linkedSig);
+        const meta = [linked ? '' : '未关联订单',
+            appendN > 0 ? ('原单+' + appendN + '追加') : '',
+            stale ? '关联单有变更' : '',
+            d ? String(d).slice(0, 10) : ''].filter(Boolean).join(' · ');
         const cid = escapeHtml(String(c.id || ''));
         const sel = !!_caseLibSelected[c.id];
         const thumbClick = _caseLibBatchMode ? 'caseLibToggleCard(\'' + cid + '\')' : 'openCaseViewer(\'' + cid + '\')';
@@ -44286,6 +44462,7 @@ function renderCaseLibrary() {
             + '<button type="button" class="btn secondary" onclick="downloadCaseById(\'' + cid + '\')">下载</button>'
             + '<button type="button" class="btn secondary" onclick="regenerateCase(\'' + cid + '\')">重新生成</button>'
             + '<button type="button" class="btn secondary" onclick="viewCaseOrder(\'' + cid + '\')" title="查看关联的订单">关联订单</button>'
+            + (stale ? '<button type="button" class="btn secondary" onclick="caseSyncLinkedOrders(\'' + cid + '\')" title="订单组有变更，同步关联单与制品分组">同步关联单</button>' : '')
             + '</div>')
             + '</div>';
     }).join('');
@@ -44374,6 +44551,8 @@ function caseLibUpdateBatchBar() {
         const b = document.getElementById(bid);
         if (b) b.disabled = !ids.length;
     });
+    const mergeBtn = document.getElementById('caseLibBatchMergeBtn');
+    if (mergeBtn) mergeBtn.disabled = ids.length < 2;
 }
 async function caseLibBatchDelete() {
     const ids = caseLibSelectedIds();
@@ -44383,6 +44562,123 @@ async function caseLibBatchDelete() {
     Object.keys(_caseLibSelected).forEach(function (k) { delete _caseLibSelected[k]; });
     renderCaseLibrary();
     showGlobalToast('已删除 ' + ids.length + ' 个案例');
+}
+// 同步关联单（增量）：按订单组当前状态更新引用与制品分组；已上传图片按组名对号入座，
+// 自定义组与排版/水印配置一律不动；pages 成品图待「重新生成」后更新
+function caseSyncLinkedOrders(id) {
+    const c = caseLibrary.find(function (x) { return x && x.id === id; });
+    if (!c) return;
+    const grp = caseResolveOrderGroup(c.orderId);
+    if (!grp || !grp.orders.length) { showGlobalToast('未找到关联订单'); return; }
+    const root = grp.orders[0];
+    if (String(c.orderId) !== String(root.id)) {
+        c.orderId = root.id;
+        c.orderTitle = String(root.projectName || '').trim();
+    }
+    c.orderIds = grp.ids.map(String);
+    c.orderRefs = grp.orders.map(function (o) {
+        return { id: String(o.id), title: String(o.projectName || '').trim(), role: String(o.id) === String(root.id) ? 'parent' : 'append', timestamp: o.timestamp || '' };
+    });
+    c.linkedSig = caseGroupSig(grp.ids);
+    // 制品文案同步（与生成器同一聚合规则）
+    if (!c.fields) c.fields = {};
+    const prodSeen = {};
+    const prodNames = [];
+    grp.orders.forEach(function (o) {
+        caseProductsTextFromOrder(o).split('、').forEach(function (n) {
+            const k = String(n || '').trim();
+            if (!k || prodSeen[k]) return;
+            prodSeen[k] = 1;
+            prodNames.push(k);
+        });
+    });
+    c.fields.products = prodNames.join('、');
+    // 重建制品分组：同名制品跨单合并；已有图片按组名迁移，孤儿图并入第一组；自定义组保留
+    const oldGroups = Array.isArray(c.groups) ? c.groups : [];
+    const keptCustom = oldGroups.filter(function (g) { return g && g.custom; });
+    const newGroups = [];
+    grp.orders.forEach(function (o) {
+        (o.productPrices || []).forEach(function (pp) {
+            const label = caseProductLabel(pp);
+            if (!label) return;
+            const qty = Math.max(1, parseInt(pp.quantity, 10) || 1);
+            const g = newGroups.find(function (x) { return x.label === label; });
+            if (g) g.count += qty;
+            else newGroups.push({ label: label, count: qty, images: [] });
+        });
+    });
+    const orphans = [];
+    oldGroups.forEach(function (og) {
+        if (!og || og.custom) return;
+        const ng = newGroups.find(function (x) { return x.label === og.label; });
+        if (ng) (og.images || []).forEach(function (im) { if (ng.images.indexOf(im) < 0) ng.images.push(im); });
+        else (og.images || []).forEach(function (im) { orphans.push(im); });
+    });
+    if (orphans.length && newGroups.length) newGroups[0].images = newGroups[0].images.concat(orphans);
+    if (newGroups.length || keptCustom.length) c.groups = newGroups.concat(keptCustom);
+    c.updatedAt = new Date().toISOString();
+    saveCaseLibrary();
+    renderCaseLibrary();
+    const appendN = Math.max(0, grp.orders.length - 1);
+    showGlobalToast('已同步关联单（' + grp.orders.length + ' 单' + (appendN ? '，含 ' + appendN + ' 追加' : '') + '）；成品图请点「重新生成」更新');
+}
+// 批量合并案例：所选案例须同属一个订单组（linkKey 相同）；以最近更新者为主案例，
+// 其余案例按制品组名并入（图追加到组尾，count 取较大值），合并后删除其余案例
+async function caseLibBatchMerge() {
+    const ids = caseLibSelectedIds();
+    if (ids.length < 2) { showGlobalToast('请勾选同一订单组的 2 个及以上案例'); return; }
+    const list = ids.map(function (id) { return caseLibrary.find(function (c) { return c && c.id === id; }); }).filter(Boolean);
+    const keySet = {};
+    list.forEach(function (c) { const k = String(c.linkKey || c.orderId || ''); if (k) keySet[k] = 1; });
+    const keys = Object.keys(keySet);
+    if (keys.length !== 1) { showGlobalToast('所选案例不属于同一订单组（按组主单判定），无法合并'); return; }
+    const sorted = list.slice().sort(function (a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
+    const base = sorted[0];
+    const others = sorted.slice(1);
+    if (!confirm('将把另外 ' + others.length + ' 个案例并入「' + caseLibTitle(base) + '」（保留主案例的排版与水印，制品图按组名并入），并入后删除其余案例，确定？')) return;
+    if (!Array.isArray(base.groups)) base.groups = [];
+    if (!Array.isArray(base.images)) base.images = [];
+    if (!Array.isArray(base.orderIds)) base.orderIds = [];
+    if (!Array.isArray(base.orderRefs)) base.orderRefs = [];
+    others.forEach(function (o) {
+        (o.groups || []).forEach(function (og) {
+            if (!og || !og.label) return;
+            const g = base.groups.find(function (x) { return x && !x.custom && x.label === og.label; });
+            if (g) {
+                (og.images || []).forEach(function (im) { if (g.images.indexOf(im) < 0) g.images.push(im); });
+                g.count = Math.max(g.count || 1, og.count || 1);
+                if (og.noTotal) g.noTotal = true;
+            } else {
+                base.groups.push(JSON.parse(JSON.stringify(og)));
+            }
+        });
+        // 散图兜底：不在任何组里的图收入第一组
+        const groupedIds = {};
+        base.groups.forEach(function (g) { (g.images || []).forEach(function (im) { groupedIds[im] = 1; }); });
+        (o.images || []).forEach(function (im) {
+            if (groupedIds[im]) return;
+            base.images.push(im);
+            if (base.groups.length) base.groups[0].images.push(im);
+            groupedIds[im] = 1;
+        });
+        // 订单引用并集
+        ((Array.isArray(o.orderIds) && o.orderIds.length) ? o.orderIds : [o.orderId]).forEach(function (oid) {
+            if (oid != null && oid !== '' && base.orderIds.indexOf(String(oid)) < 0) base.orderIds.push(String(oid));
+        });
+        ((Array.isArray(o.orderRefs) && o.orderRefs) || []).forEach(function (r) {
+            if (r && !base.orderRefs.some(function (x) { return x && String(x.id) === String(r.id); })) base.orderRefs.push(r);
+        });
+    });
+    base.linkedSig = (base.orderIds.length) ? caseGroupSig(base.orderIds) : (base.linkedSig || '');
+    base.updatedAt = new Date().toISOString();
+    // 先并入、后删除：caseLibDeleteCore 按引用计数清理图片，并入后图片不会被误删
+    for (const o of others) await caseLibDeleteCore(o.id);
+    const idx = caseLibrary.findIndex(function (c) { return c && c.id === base.id; });
+    if (idx >= 0) caseLibrary[idx] = base; else caseLibrary.unshift(base);
+    saveCaseLibrary();
+    Object.keys(_caseLibSelected).forEach(function (k) { delete _caseLibSelected[k]; });
+    renderCaseLibrary();
+    showGlobalToast('已合并为 1 个案例（保留「' + caseLibTitle(base) + '」），成品图请重新生成');
 }
 // 批量下载：全部选中案例打进同一个 ZIP（按「案例名/页签名」分文件夹），只触发一次下载，
 // 不再触发浏览器的多文件下载拦截；单选时直接走单案例下载
@@ -44455,7 +44751,9 @@ async function openCaseViewer(id) {
         idx = Math.min(Math.max(0, idx), pages.length - 1);
         _caseViewPageIdx = idx;
         const p = pages[idx];
-        if (meta) meta.textContent = caseLibTitle(c) + (pages.length > 1 && p.label ? ' · ' + p.label : '');
+        if (meta) meta.textContent = caseLibTitle(c)
+            + (caseCaseAppendCount(c) > 0 ? '（原单+' + caseCaseAppendCount(c) + '追加）' : '')
+            + (pages.length > 1 && p.label ? ' · ' + p.label : '');
         if (chips) {
             if (pages.length > 1) {
                 chips.style.display = 'flex';
@@ -44673,7 +44971,11 @@ function viewCaseOrder(id) {
     const linked = c.orderId != null && c.orderId !== '' && (history || []).some(function (o) { return o && String(o.id) === String(c.orderId); });
     if (!linked) { showGlobalToast('该案例未关联订单（或订单已删除）'); return; }
     const oid = Number(c.orderId);
-    statsFocusedOrderIds = new Set([oid]);
+    // 聚焦整个订单组（原单+有效追加单）；已删除的单自动跳过
+    const gids = (Array.isArray(c.orderIds) && c.orderIds.length ? c.orderIds : [c.orderId])
+        .filter(function (x) { return (history || []).some(function (o) { return o && String(o.id) === String(x); }); })
+        .map(function (x) { return Number(x); });
+    statsFocusedOrderIds = new Set(gids.length ? gids : [oid]);
     statsFocusedLabel = '案例「' + caseLibTitle(c) + '」的关联订单';
     showPage('record');
     applyRecordFilters();

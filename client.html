@@ -81,8 +81,8 @@
 
 
 
-      <div id="cProductModuleBlock" style="border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;margin-top:12px;">
-        <div id="cProductModuleTitle" style="font-weight:700;margin-bottom:8px;">制品信息</div>
+      <div id="cProductModuleBlock" class="product-item" style="margin-top:12px;">
+        <div id="cProductModuleTitle" class="product-item-title">制品信息</div>
         <div class="form-row">
           <div class="form-group" style="flex:1;">
             <label>制品工艺及尺寸</label>
@@ -90,7 +90,7 @@
             <div style="margin-top:10px;">
               <button type="button" class="btn secondary" id="cAddItemBtn">+ 添加制品</button>
             </div>
-            <small id="cItemsHint" class="text-gray" style="display:block;margin-top:8px;">此区域与计算页选项一致（制品类型 / 双单面 / 背景 / 配置项 / 节点 / 工艺），仅额外增加尺寸输入。</small>
+            <small id="cItemsHint" class="text-gray" style="display:block;margin-top:8px;">此区域与计算页选项一致（制品类型 / 数量 / 尺寸 / 双单面 / 背景 / 配置项 / 节点 / 工艺）。</small>
           </div>
         </div>
       </div>
@@ -464,11 +464,11 @@
         if (!fields.length) return;
 
         const titleHtml = module.title
-          ? `<div style="font-weight:700;margin-bottom:8px;">${module.title}</div>`
+          ? `<div class="product-item-title client-module-title">${module.title}</div>`
           : '';
 
         html += `
-          <div style="border:1px solid rgba(0,0,0,0.08);border-radius:12px;padding:12px;margin-bottom:12px;">
+          <div class="product-item client-module-box">
             ${titleHtml}
         `;
 
@@ -532,6 +532,16 @@
 
 
 
+    // 制品行编号跟随增删刷新（与计算页「制品 N」标题一致）
+    function renumberClientItems() {
+      document.querySelectorAll('#cItemsContainer .client-item-row').forEach(function (r, idx) {
+        var t = r.querySelector('.client-item-title');
+        if (t) t.textContent = '制品 ' + (idx + 1);
+      });
+    }
+
+
+
     function createItemRow() {
 
 
@@ -540,31 +550,7 @@
 
 
 
-      row.className = 'item-row';
-
-
-
-      row.style.border = '1px solid rgba(0,0,0,0.08)';
-
-
-
-      row.style.borderRadius = '10px';
-
-
-
-      row.style.padding = '12px';
-
-
-
-      row.style.marginBottom = '12px';
-
-
-
-      row.style.background = 'rgba(0,0,0,0.01)';
-
-
-
-      row.style.position = 'relative';
+      row.className = 'item-row product-item client-item-row';
 
 
 
@@ -572,7 +558,10 @@
 
 
 
-        <button type="button" class="c-item-remove" style="position:absolute; right:8px; top:8px; border:none; background:none; cursor:pointer; color:#999;">×</button>
+        <div class="product-item-header">
+          <div class="product-item-title client-item-title">制品</div>
+          <button type="button" class="c-item-remove client-item-remove" aria-label="删除此制品">×</button>
+        </div>
 
 
 
@@ -628,7 +617,7 @@
 
 
 
-            <label>尺寸（仅此项为额外增加）</label>
+            <label>尺寸</label>
 
 
 
@@ -653,6 +642,18 @@
 
 
       `;
+
+
+
+      // 制品数步进器（与计算页交互一致）
+      row.querySelector('.c-qty-minus').addEventListener('click', function () {
+        var input = row.querySelector('.c-item-qty');
+        if (input) input.value = Math.max(1, (parseInt(input.value, 10) || 1) - 1);
+      });
+      row.querySelector('.c-qty-plus').addEventListener('click', function () {
+        var input = row.querySelector('.c-item-qty');
+        if (input) input.value = (parseInt(input.value, 10) || 1) + 1;
+      });
 
 
 
@@ -1028,11 +1029,19 @@
 
 
 
+        renumberClientItems();
+
+
+
       });
 
 
 
       document.getElementById('cItemsContainer').appendChild(row);
+
+
+
+      renumberClientItems();
 
 
 
@@ -1890,7 +1899,24 @@
 
     }
 
+    /* 模块卡片标题间距（复用计算页 .product-item 卡片体系，颜色走 style.css 变量） */
+    .client-module-title { margin-bottom: 0.75rem; }
 
+    /* 制品行删除按钮：与计算页图标按钮观感一致（客户端无 SVG 图标，用文字 ×） */
+    .client-item-remove {
+      border: none;
+      background: none;
+      cursor: pointer;
+      color: var(--text-light);
+      font-size: 20px;
+      line-height: 1;
+      padding: 2px 8px;
+      border-radius: 8px;
+    }
+    .client-item-remove:hover {
+      color: var(--text-color);
+      background: var(--bg-secondary);
+    }
 
   </style>
 
